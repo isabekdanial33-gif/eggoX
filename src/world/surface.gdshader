@@ -4,7 +4,7 @@ shader_type spatial;
 // or, with use_world, a world-space box projection for code-built geometry.
 render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_schlick_ggx;
 
-uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D albedo_tex : source_color, hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D normal_tex : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D rough_tex : hint_default_white, filter_linear_mipmap, repeat_enable;
 uniform sampler2D scratch_tex : hint_default_black, filter_linear_mipmap, repeat_enable;
@@ -23,6 +23,14 @@ uniform float scratch_amount = 0.0;
 uniform vec3 scratch_color = vec3(0.4, 0.42, 0.34);
 uniform float metallic = 0.0;
 uniform float grime = 0.0;
+// baked Cycles lighting (tools/blender/bake_lightmaps.py): irradiance with all lamps on + each lamp's share
+uniform bool use_lightmap = false;
+uniform sampler2D lm_all : hint_default_black, filter_linear, repeat_disable;
+uniform sampler2D lm_frac : hint_default_black, filter_linear, repeat_disable;
+uniform sampler2D lm_frac2 : hint_default_black, filter_linear, repeat_disable;
+uniform float lm_scale = 1.0;
+instance uniform vec4 lamp_b = vec4(1.0);    // L(f), M(f), L(f-1), M(f-1) brightness 0..1
+instance uniform vec4 lamp_b2 = vec4(1.0);   // L(f+1), M(f+1)
 
 varying vec3 wpos;
 varying vec3 wnrm;
@@ -52,6 +60,10 @@ void fragment() {
 	float blot = texture(albedo_tex, uv * 0.11 + vec2(0.37, 0.61)).r;
 	c *= 1.0 - grime * (0.35 * smoothstep(0.35, 0.75, blot));
 	ALBEDO = c;
+	if (use_lightmap) {
+		vec3 irr = texture(lm_all, UV2).rgb * (dot(texture(lm_frac, UV2), lamp_b) + dot(texture(lm_frac2, UV2), lamp_b2));
+		EMISSION = c * irr * lm_scale;
+	}
 	float r = texture(rough_tex, tuv).r;
 	ROUGHNESS = clamp(mix(rough_lo, rough_hi, r) - s * 0.25, 0.02, 1.0);
 	METALLIC = metallic;

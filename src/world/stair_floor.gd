@@ -22,10 +22,47 @@ static var _meshes: Dictionary = {}
 var _probe: ReflectionProbe
 var _probe_captured := false
 var _probe_wait := 0.0
+var _lm_meshes: Array[MeshInstance3D] = []
+var _lamp_b := Vector4(-1, -1, -1, -1)
+var _lamp_b2 := Vector4(-1, -1, -1, -1)
+var _below: StairFloor
+var _above: StairFloor
+
+## Brightness of the 4 lamps baked into this storey: own landing + mid, landing + mid of the storey below.
+func _update_lightmap() -> void:
+	var b := Vector4(0, 0, 0, 0)
+	if lamps.size() >= 2:
+		b.x = lamps[0].brightness
+		b.y = lamps[1].brightness
+	if _below == null or not is_instance_valid(_below):
+		_below = null
+		var fs := get_parent() as FloorStreamer
+		if fs:
+			_below = fs.get_floor(f - 1)
+	if _below and _below.lamps.size() >= 2:
+		b.z = _below.lamps[0].brightness
+		b.w = _below.lamps[1].brightness
+	var b2 := Vector4(0, 0, 0, 0)
+	if _above == null or not is_instance_valid(_above):
+		_above = null
+		var fs2 := get_parent() as FloorStreamer
+		if fs2:
+			_above = fs2.get_floor(f + 1)
+	if _above and _above.lamps.size() >= 2:
+		b2.x = _above.lamps[0].brightness
+		b2.y = _above.lamps[1].brightness
+	if b.is_equal_approx(_lamp_b) and b2.is_equal_approx(_lamp_b2):
+		return
+	_lamp_b = b
+	_lamp_b2 = b2
+	for m in _lm_meshes:
+		m.set_instance_shader_parameter("lamp_b", b)
+		m.set_instance_shader_parameter("lamp_b2", b2)
 
 ## Reflections follow the storey's lamps: captured once when its lamps first burn steadily,
 ## then simply dimmed with them (blackouts, flicker) - no per-frame cubemap rendering.
 func _process(delta: float) -> void:
+	_update_lightmap()
 	if _probe == null or lamps.is_empty():
 		return
 	var lit := 0.0
@@ -65,6 +102,35 @@ func build(p: FloorProfile) -> void:
 # ------------------------------------------------------------------ structure
 const TEMPLATE := preload("res://assets/models/floor_template.glb")
 const WALL_RAIL := preload("res://assets/models/wall_rail.glb")
+const PROP_DIR := "res://assets/models/props/"
+static var _props_cache: Dictionary = {}
+
+## Instance a Poly Haven model (CC0) from assets/models/ph/<id>/<id>.gltf with its own PBR materials.
+func _ph(id: String, pos: Vector3, rot_y := 0.0, parent: Node = null) -> Node3D:
+	var key := "ph:" + id
+	if not _props_cache.has(key):
+		_props_cache[key] = load("res://assets/models/ph/%s/%s.gltf" % [id, id])
+	var n: Node3D = (_props_cache[key] as PackedScene).instantiate()
+	n.position = pos
+	n.rotation.y = rot_y
+	(parent if parent else self).add_child(n)
+	return n
+
+## Instance a debris model from assets/models/props (tools/blender/props.py).
+func _prop(model: String, pos: Vector3, rot := Vector3.ZERO) -> Node3D:
+	if not _props_cache.has(model):
+		_props_cache[model] = load(PROP_DIR + model + ".glb")
+	var n: Node3D = (_props_cache[model] as PackedScene).instantiate()
+	for mi in n.find_children("*", "MeshInstance3D", true, false):
+		var m := mi as MeshInstance3D
+		for i in m.mesh.get_surface_count():
+			var sm := m.mesh.surface_get_material(i)
+			if sm:
+				m.set_surface_override_material(i, Mats.get_mat(sm.resource_name, profile.wear, true, false))
+	n.position = pos
+	n.rotation = rot
+	add_child(n)
+	return n
 
 ## Visual geometry of the storey comes from the Blender template (tools/blender/floor_template.py).
 ## Node prefixes: S_ always, T_ finish (tiles, treads, skirting), R_ steel railing.
@@ -78,7 +144,12 @@ func _template() -> void:
 		if unfinished and (m.name.begins_with("T_") or m.name.begins_with("R_")):
 			m.queue_free()
 			continue
-		apply_template_mats(m, profile.wear)
+		if m.name.begins_with("R_"):
+			apply_template_mats(m, profile.wear, false)   # steel: real-time lamps + reflections
+			continue
+		apply_template_mats(m, profile.wear, true)
+		m.layers = LM_LAYER
+		_lm_meshes.append(m)
 	# steel railings and wet tiles need something to reflect: one static probe per storey
 	var rp := ReflectionProbe.new()
 	rp.name = "Reflections"
@@ -92,7 +163,10 @@ func _template() -> void:
 	add_child(rp)
 	_probe = rp
 
-static func apply_template_mats(m: MeshInstance3D, wear: int) -> void:
+## Render layer of lightmapped storey geometry: ceiling lamps' real lights skip it (their light is baked).
+const LM_LAYER := 2
+
+static func apply_template_mats(m: MeshInstance3D, wear: int, lightmapped := false) -> void:
 	for i in m.mesh.get_surface_count():
 		var sm := m.mesh.surface_get_material(i)
 		if sm == null:
@@ -100,7 +174,7 @@ static func apply_template_mats(m: MeshInstance3D, wear: int) -> void:
 		var key := sm.resource_name
 		if key == "diffuser":
 			continue
-		m.set_surface_override_material(i, Mats.get_mat(key, wear, false))
+		m.set_surface_override_material(i, Mats.get_mat(key, wear, false, lightmapped and key != "steel"))
 
 func _door_wall() -> void:
 	var x1 := D.DOOR_X1
@@ -132,16 +206,9 @@ func _hall() -> void:
 		# the real hall from the videos: green route line, plants, wooden slats, wall clock 17:11
 		k.box("green_line", Vector3(0.75, 0.0, z0 + 0.2), Vector3(0.83, 0.003, zw))
 		k.box("green_line", Vector3(0.75, 0.0, -2.6), Vector3(D.W + 1.1, 0.003, -2.52))
-		for i in 3:
-			var px := -0.9 + i * 0.45
-			k.cyl("rust", Vector3(px, 0, -4.4), Vector3(px, 0.42, -4.4), 0.17, 14)
-			var leaves := MeshInstance3D.new()
-			var sm := SphereMesh.new()
-			sm.radius = 0.32; sm.height = 0.7
-			leaves.mesh = sm
-			leaves.material_override = Mats.emissive(Color(0.08, 0.22, 0.08), 0.0)
-			leaves.position = Vector3(px, 0.85 + 0.1 * i, -4.4)
-			add_child(leaves)
+		var plants := ["potted_plant_01", "potted_plant_02", "potted_plant_04", "potted_plant_02"]
+		for i in plants.size():
+			_ph(plants[i], Vector3(-0.95 + i * 0.5, 0, -4.45 + (i % 2) * 0.2), rng.randf() * TAU)
 		for j in 4:
 			k.box("wood", Vector3(D.W + 0.2, 0.25 + j * 0.16, -4.6), Vector3(D.W + 1.15, 0.33 + j * 0.16, -2.9))
 		k.cyl("black", Vector3(0.8, 2.6, -D.WT - 0.01), Vector3(0.8, 2.6, -D.WT - 0.05), 0.2, 20)
@@ -158,6 +225,7 @@ func _hall() -> void:
 		hl.light_color = Color(1.0, 0.92, 0.8)
 		hl.light_energy = 1.4
 		hl.omni_range = 9.0
+		hl.light_cull_mask = 0xFFFFF & ~LM_LAYER   # lights the hall only, not the stairwell behind the wall
 		hl.position = Vector3(1.2, 2.6, -2.6)
 		add_child(hl)
 		var panel := MeshInstance3D.new()
@@ -255,20 +323,16 @@ func _bucket(pos: Vector3, stack: int, tipped := false) -> void:
 	if pos.x < -50:
 		return
 	for i in stack:
-		var b := MeshInstance3D.new()
-		b.mesh = _mesh("bucket")
-		b.material_override = Mats.get_mat("label")
-		var lid := MeshInstance3D.new()
-		lid.mesh = _mesh("lid")
-		lid.material_override = Mats.get_mat("lid")
-		lid.position.y = 0.16
-		b.add_child(lid)
-		b.position = pos + Vector3(rng.randf_range(-0.02, 0.02), 0.15 + i * 0.325, rng.randf_range(-0.02, 0.02))
-		b.rotation.y = rng.randf() * TAU
+		var top := i == stack - 1
+		var model := "paint_can"
+		var r := rng.randf()
+		if top and r < 0.25 + profile.wear * 0.15:
+			model = "paint_can_open" if rng.randf() < 0.6 else "paint_can_dented"
+		var p := pos + Vector3(rng.randf_range(-0.02, 0.02), i * 0.302, rng.randf_range(-0.02, 0.02))
 		if tipped:
-			b.rotation = Vector3(PI / 2, rng.randf() * TAU, 0)
-			b.position.y = 0.15
-		add_child(b)
+			_prop("paint_can_dented" if rng.randf() < 0.5 else "paint_can_open", pos + Vector3(0, 0.155, 0), Vector3(PI / 2, rng.randf() * TAU, 0))
+			return
+		_prop(model, p, Vector3(rng.randf_range(-0.03, 0.03) * profile.wear, rng.randf() * TAU, 0))
 
 func _scatter(key: String, mat: Material, count: int, area_min: Vector3, area_max: Vector3, y: float) -> void:
 	if count <= 0:
@@ -302,9 +366,19 @@ func _props() -> void:
 					_bucket(s + Vector3(-0.33, 0, 0.05), 1)
 			var sb := _spot()
 			if sb.x > -50:
-				for i in 3:
-					var bas := Basis(Vector3.UP, PI / 2 if sb.x > 1.4 else -PI / 2) * Basis(Vector3.RIGHT, -0.2 - 0.04 * i)
-					k.obox("board", sb + Vector3(0, 0.3, 0.05 * i), bas, Vector3(0.6, 0.6, 0.012))
+				var face := -PI / 2 if sb.x > 1.4 else PI / 2
+				for i in rng.randi_range(2, 4):
+					var chipped := rng.randf() < 0.2 + profile.wear * 0.15
+					var lean := Basis(Vector3.UP, face) * Basis(Vector3.RIGHT, -0.16 - 0.035 * i)
+					var bn := _prop("tile_board_chipped" if chipped else "tile_board", sb + Vector3(0, 0, 0.012 * i))
+					bn.basis = lean
+				if rng.randf() < 0.7:
+					for i in rng.randi_range(1, 3):
+						_prop("corner_strip", sb + Vector3(rng.randf_range(-0.6, 0.2), 0.0, rng.randf_range(-0.5, 0.2)), Vector3(0, rng.randf() * TAU, 0))
+				if rng.randf() < 0.5:
+					var sbk := _spot()
+					if sbk.x > -50:
+						_prop("bucket_blue_cracked" if profile.wear >= 2 else "bucket_blue", sbk, Vector3(0, rng.randf() * TAU, 0))
 			_scatter("paper", Mats.get_mat("plastic"), rng.randi_range(2, 6), Vector3(0.3, 0, 5.0), Vector3(2.5, 0, 6.3), -D.HALF + 0.002)
 		"smokers":
 			var s2 := _spot()
@@ -327,7 +401,7 @@ func _props() -> void:
 		"clean":
 			if rng.randf() < 0.4:
 				var s3 := _spot()
-				k.box("cardboard", s3 + Vector3(-0.2, 0, -0.15), s3 + Vector3(0.2, 0.3, 0.15))
+				_prop("carton", s3, Vector3(0, rng.randf_range(-0.4, 0.4), 0))
 	# detail layer: dust/trash grows with wear
 	_scatter("paper", Mats.get_mat("plastic", p.wear), p.wear * 2, Vector3(0.2, 0, 0.2), Vector3(2.6, 0, 1.4), 0.002)
 	_scatter("butt", Mats.get_mat("plastic", p.wear), p.wear * 4, Vector3(0.2, 0, 0.2), Vector3(2.6, 0, 1.4), 0.0)
@@ -336,7 +410,7 @@ func _props() -> void:
 	if "jacket_on_rail" in p.anomalies:
 		_jacket_mesh(self)
 	# containers
-	var labels := {"toolbox": "ящик с инструментами", "backpack": "чужой рюкзак", "box": "коробка", "cabinet": "пожарный шкаф"}
+	var labels := {"toolbox": "ящик с инструментами", "backpack": "пластиковый ящик", "box": "коробка", "cabinet": "аптечка"}
 	for i in p.containers:
 		var s := _spot()
 		if s.x < -50:
@@ -349,13 +423,8 @@ func _props() -> void:
 				lb.loot.append(Items.roll(p.zone, rng))
 		var size: Vector3 = {"toolbox": Vector3(0.45, 0.22, 0.22), "backpack": Vector3(0.32, 0.42, 0.2),
 			"box": Vector3(0.4, 0.3, 0.3), "cabinet": Vector3(0.55, 0.8, 0.25)}[kind]
-		var mat: String = {"toolbox": "rust", "backpack": "cloth", "box": "cardboard", "cabinet": "rust"}[kind]
-		var mi := MeshInstance3D.new()
-		var bm := BoxMesh.new()
-		bm.size = size
-		mi.mesh = bm
-		mi.material_override = Mats.get_mat(mat, p.wear)
-		lb.add_child(mi)
+		var model: String = {"toolbox": "metal_toolbox", "backpack": "plastic_crate_01", "box": "cardboard_box_01", "cabinet": "medical_box"}[kind]
+		_ph(model, Vector3(0, -size.y * 0.5, 0), 0.0, lb)
 		lb.add_box_shape(size + Vector3(0.05, 0.05, 0.05))
 		lb.position = s + Vector3(0, size.y * 0.5, 0)
 		lb.rotation.y = rng.randf_range(-0.4, 0.4)

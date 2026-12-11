@@ -82,20 +82,65 @@ static func _surface_mat(key: String, wear: int, world: bool) -> ShaderMaterial:
 					0.2 + wear * 0.08, 0.55 + wear * 0.08, 0.35, wear, world)
 	return m
 
-## wear: 0 new .. 4 unfinished concrete. world = false for Blender template meshes (UV in metres).
-static func get_mat(key: String, wear: int = 0, world: bool = true) -> Material:
-	var ck := "%s@%d@%s" % [key, wear, world]
+const LM_ALL := "res://assets/lightmaps/storey_all.hdr"
+const LM_FRAC := "res://assets/lightmaps/storey_frac.png"
+const LM_FRAC2 := "res://assets/lightmaps/storey_frac2.png"
+const LM_SCALE := 1.0
+## Flat (untextured) surface that still receives the baked lighting.
+static func _flat_lm(col: Color, rough: float, wear: int, tex := "") -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = SURFACE_SHADER
+	if tex != "":
+		m.set_shader_parameter("albedo_tex", _tex(tex))
+	m.set_shader_parameter("tint", Vector3(col.r, col.g, col.b))
+	m.set_shader_parameter("rough_lo", rough)
+	m.set_shader_parameter("rough_hi", rough)
+	m.set_shader_parameter("normal_strength", 0.0)
+	m.set_shader_parameter("grime", [0.0, 0.1, 0.2, 0.3, 0.4][clampi(wear, 0, 4)])
+	return m
+
+static func _lightmapped(m: ShaderMaterial) -> void:
+	m.set_shader_parameter("use_lightmap", true)
+	m.set_shader_parameter("lm_all", load(LM_ALL))
+	m.set_shader_parameter("lm_frac", load(LM_FRAC))
+	m.set_shader_parameter("lm_frac2", load(LM_FRAC2))
+	m.set_shader_parameter("lm_scale", LM_SCALE)
+
+## wear: 0 new .. 4 unfinished concrete. world = false for Blender models (UV in metres);
+## lm = true for the storey template, which carries the baked lighting on UV2.
+static func get_mat(key: String, wear: int = 0, world: bool = true, lm: bool = false) -> Material:
+	var ck := "%s@%d@%s@%s" % [key, wear, world, lm]
 	if _cache.has(ck):
 		return _cache[ck]
 	if key in ["wall", "ceiling", "tile", "step", "concrete"]:
 		var sm := _surface_mat(key, wear, world)
+		if lm:
+			_lightmapped(sm)
 		_cache[ck] = sm
 		return sm
+	if lm:
+		var fm: ShaderMaterial = null
+		var dk: float = [1.0, 0.93, 0.82, 0.68, 0.55][clampi(wear, 0, 4)]
+		match key:
+			"black": fm = _flat_lm(Color(0.017, 0.017, 0.019), 0.5, wear)
+			"plastic": fm = _flat_lm(Color(0.76, 0.76, 0.74) * dk, 0.35, wear)
+			"grout": fm = _flat_lm(Color(0.22, 0.22, 0.215) * dk, 0.9, wear)
+			"rubber": fm = _flat_lm(Color(0.05, 0.05, 0.05), 0.7, wear)
+			"door": fm = _flat_lm(Color(0.035, 0.037, 0.04), 0.45, wear)
+			"wood": fm = _flat_lm(Color(dk, dk * 0.95, dk * 0.9), 0.45, wear, "wood_diff.jpg")
+		if fm:
+			_lightmapped(fm)
+			_cache[ck] = fm
+			return fm
 	var m: StandardMaterial3D
 	var dark: float = [1.0, 0.93, 0.82, 0.68, 0.55][clampi(wear, 0, 4)]
 	match key:
 		"grout":
 			m = _mk(key, "", 1.0, "", 0.9, Color(0.22, 0.22, 0.215) * dark)
+		"bucket_blue":
+			m = _mk(key, "", 1.0, "", 0.45, Color(0.06, 0.25, 0.62))
+		"tape":
+			m = _mk(key, "", 1.0, "", 0.35, Color(0.62, 0.5, 0.33))
 		"rubber":
 			m = _mk(key, "", 1.0, "", 0.7, Color(0.05, 0.05, 0.05))
 		"door":

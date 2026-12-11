@@ -56,6 +56,7 @@ func setup(seed_value: int, is_dead: bool, fault: float, is_red: bool) -> void:
 	light.light_specular = 0.6
 	light.shadow_bias = 0.05
 	light.visible = false
+	light.light_cull_mask = 0xFFFFF & ~StairFloor.LM_LAYER   # storey geometry already has this lamp baked in
 	add_child(light)
 	_hum = AudioStreamPlayer3D.new()
 	_hum.bus = "SFX"

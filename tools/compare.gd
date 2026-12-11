@@ -58,14 +58,67 @@ func _ready() -> void:
 		img.flip_x()
 		img.save_png(out + "/game_" + key + ".png")
 		print("shot ", key)
+	# baked light follows the lamps: same stair view with the landing lamp dead, then a blackout
+	var v2: Array = VIEWS["0080"]
+	var m2: Array = v2[1]
+	cam.global_transform = Transform3D(Basis.looking_at(sw(-Vector3(m2[0][2], m2[1][2], m2[2][2])), sw(Vector3(m2[0][1], m2[1][1], m2[2][1]))), sw(v2[0]))
+	var lamps0: Array[Lamp] = f0.lamps
+	lamps0[0].force(true)
+	await _frames(20)
+	await _save("game_lamp_off")
+	for l in root.streamer.all_lamps():
+		l.force(true)
+	await _frames(20)
+	await _save("game_blackout")
+	for l in root.streamer.all_lamps():
+		l.force(false)
+	await _frames(90)
 	# rough performance check from the stair view (vsync off)
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	await _frames(120)
+	var vp_rid := get_viewport().get_viewport_rid()
+	RenderingServer.viewport_set_measure_render_time(vp_rid, true)
+	await _frames(30)
 	var t0 := Time.get_ticks_usec()
-	await _frames(600)
+	var gpu := 0.0
+	var cpu := 0.0
+	for i in 600:
+		await get_tree().process_frame
+		gpu += RenderingServer.viewport_get_measured_render_time_gpu(vp_rid)
+		cpu += RenderingServer.viewport_get_measured_render_time_cpu(vp_rid)
+	print("PERF render gpu %.2f ms, render cpu %.2f ms, process %.2f ms" % [gpu / 600.0, cpu / 600.0,
+		Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0])
 	print("PERF avg fps: %.0f  (%s)" % [600.0 / ((Time.get_ticks_usec() - t0) / 1e6), RenderingServer.get_video_adapter_name()])
+	print("PERF draw calls %d, objects %d, primitives %d" % [
+		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
+		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME),
+		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)])
+	for variant in ["no_probes", "no_shadows", "no_post"]:
+		match variant:
+			"no_probes":
+				for pr in root.find_children("*", "ReflectionProbe", true, false):
+					(pr as ReflectionProbe).visible = false
+			"no_shadows":
+				for lt in root.find_children("*", "Light3D", true, false):
+					(lt as Light3D).shadow_enabled = false
+				root.lighting.set_process(false)
+			"no_post":
+				root.env.glow_enabled = false
+				root.env.fog_enabled = false
+				root.env.ssao_enabled = false
+		await _frames(60)
+		var t1 := Time.get_ticks_usec()
+		await _frames(300)
+		print("PERF %s: %.0f fps" % [variant, 300.0 / ((Time.get_ticks_usec() - t1) / 1e6)])
 	get_tree().quit()
 
 func _frames(n: int) -> void:
 	for i in n:
 		await get_tree().process_frame
+
+func _save(n: String) -> void:
+	await RenderingServer.frame_post_draw
+	var img := get_viewport().get_texture().get_image()
+	img.flip_x()
+	img.save_png(out + "/" + n + ".png")
+	print("shot ", n)

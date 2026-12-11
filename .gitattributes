@@ -5,3 +5,8 @@
 *.mp4 binary
 *.blend binary
 *.exe binary
+*.glb binary
+*.bin binary
+*.hdr binary
+*.exr binary
+*.npy binary
