@@ -31,35 +31,83 @@ static func _mk(key: String, albedo: String, tile: float, normal: String, rough:
 	_tri(m, tile)
 	return m
 
-## wear: 0 new .. 4 unfinished concrete
-static func get_mat(key: String, wear: int = 0) -> Material:
-	var ck := "%s@%d" % [key, wear]
+const PBR := "res://assets/textures/pbr/"
+const SURFACE_SHADER := preload("res://src/world/surface.gdshader")
+
+## Physically based stairwell surface (src/world/surface.gdshader).
+## world = true: world-space box projection (code-built boxes); false: mesh UV in metres (Blender template).
+static func _surf(base: String, tile: float, tint: Vector3, bright: float, contrast: float, pivot: float,
+		rough_lo: float, rough_hi: float, nstr: float, wear: int, world: bool) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = SURFACE_SHADER
+	m.set_shader_parameter("albedo_tex", load(PBR + base + "_diff.jpg"))
+	m.set_shader_parameter("normal_tex", load(PBR + base + "_nor.jpg"))
+	m.set_shader_parameter("rough_tex", load(PBR + base + "_rough.jpg"))
+	m.set_shader_parameter("use_world", world)
+	m.set_shader_parameter("tile", tile)
+	m.set_shader_parameter("tint", tint)
+	m.set_shader_parameter("gray_mix", 1.0)
+	m.set_shader_parameter("bright", bright)
+	m.set_shader_parameter("contrast", contrast)
+	m.set_shader_parameter("pivot", pivot)
+	m.set_shader_parameter("rough_lo", rough_lo)
+	m.set_shader_parameter("rough_hi", rough_hi)
+	m.set_shader_parameter("normal_strength", nstr)
+	m.set_shader_parameter("grime", [0.0, 0.25, 0.5, 0.8, 1.0][clampi(wear, 0, 4)])
+	return m
+
+static func _surface_mat(key: String, wear: int, world: bool) -> ShaderMaterial:
+	var raw := wear >= 4
+	var m: ShaderMaterial
+	match key:
+		"wall":
+			if raw:
+				m = _surf("concrete_wall_004", 1.65, Vector3(1, 1, 0.97), 0.30 / 0.17, 1.6, 0.17, 0.75, 0.95, 1.0, wear, world)
+			else:
+				m = _surf("painted_plaster_wall", 1.65, Vector3(0.118, 0.142, 0.052), 1.0 / 0.383, 1.6, 0.383, 0.72, 0.9, 0.5, wear, world)
+				m.set_shader_parameter("scratch_tex", load("res://assets/textures/scratches.png"))
+				m.set_shader_parameter("scratch_amount", 0.5 + 0.15 * wear)
+				m.set_shader_parameter("scratch_scale", 0.32)
+		"ceiling":
+			if raw:
+				m = _surf("dirty_concrete", 2.5, Vector3.ONE, 0.32 / 0.236, 1.0, 0.236, 0.8, 0.95, 0.8, wear, world)
+			else:
+				m = _surf("plastered_wall_04", 2.5, Vector3.ONE, 0.45 / 0.263, 1.5, 0.263, 0.85, 0.95, 0.3, wear, world)
+		"tile", "step", "concrete":
+			if raw or key == "concrete":
+				m = _surf("dirty_concrete", 1.6, Vector3.ONE, 0.3 / 0.236, 1.0, 0.236, 0.75, 0.95, 1.0, wear, world)
+			else:
+				var target := 0.42 if key == "tile" else 0.46
+				m = _surf("concrete_floor_worn_001", 1.8 if key == "tile" else 1.25, Vector3.ONE, target / 0.092, 2.0, 0.092,
+					0.2 + wear * 0.08, 0.55 + wear * 0.08, 0.35, wear, world)
+	return m
+
+## wear: 0 new .. 4 unfinished concrete. world = false for Blender template meshes (UV in metres).
+static func get_mat(key: String, wear: int = 0, world: bool = true) -> Material:
+	var ck := "%s@%d@%s" % [key, wear, world]
 	if _cache.has(ck):
 		return _cache[ck]
+	if key in ["wall", "ceiling", "tile", "step", "concrete"]:
+		var sm := _surface_mat(key, wear, world)
+		_cache[ck] = sm
+		return sm
 	var m: StandardMaterial3D
 	var dark: float = [1.0, 0.93, 0.82, 0.68, 0.55][clampi(wear, 0, 4)]
 	match key:
-		"wall":
-			if wear >= 4:
-				m = _mk(key, "step_diff.jpg", 1.6, "stone_nor.jpg", 0.95, Color(0.55, 0.55, 0.53), 1.0)
-			else:
-				m = _mk(key, "wall_diff.jpg", 2.5, "plaster_nor.jpg", 0.86, Color(dark, dark, dark * 0.97), 0.5)
-		"ceiling":
-			m = _mk(key, "ceil_diff.jpg", 2.5, "plaster_nor.jpg", 0.92, Color(dark, dark, dark), 0.35)
-		"tile":
-			if wear >= 4:
-				m = _mk(key, "step_diff.jpg", 1.4, "stone_nor.jpg", 0.9, Color(0.5, 0.5, 0.49), 1.0)
-			else:
-				m = _mk(key, "floor_diff.jpg", 1.2, "stone_nor.jpg", 0.42 + wear * 0.1, Color(dark, dark, dark), 0.3)
-		"step":
-			m = _mk(key, "step_diff.jpg", 0.8, "stone_nor.jpg", 0.5 + wear * 0.1, Color(dark, dark, dark), 0.35)
+		"grout":
+			m = _mk(key, "", 1.0, "", 0.9, Color(0.22, 0.22, 0.215) * dark)
+		"rubber":
+			m = _mk(key, "", 1.0, "", 0.7, Color(0.05, 0.05, 0.05))
+		"door":
+			m = _mk(key, "", 1.0, "", 0.45, Color(0.035, 0.037, 0.04))
+			m.metallic = 0.6
 		"wood":
 			m = _mk(key, "wood_diff.jpg", 1.0, "", 0.45, Color(dark, dark * 0.95, dark * 0.9))
 			m.clearcoat_enabled = wear < 2
 			m.clearcoat = 0.4
 		"steel":
-			m = _mk(key, "", 1.0, "", 0.2 + wear * 0.08, Color(0.78, 0.78, 0.8))
-			m.metallic = 0.9
+			m = _mk(key, "", 1.0, "", 0.1 + wear * 0.08, Color(0.8, 0.8, 0.82))
+			m.metallic = 1.0
 			m.metallic_specular = 0.6
 		"black":
 			m = _mk(key, "", 1.0, "", 0.55, Color(0.02, 0.02, 0.022))
@@ -95,8 +143,6 @@ static func get_mat(key: String, wear: int = 0) -> Material:
 			m = _mk(key, "", 1.0, "", 0.7, Color(0.015, 0.014, 0.014))
 		"rat":
 			m = _mk(key, "", 1.0, "", 0.85, Color(0.22, 0.18, 0.15))
-		"concrete":
-			m = _mk(key, "step_diff.jpg", 1.4, "stone_nor.jpg", 0.9, Color(0.48, 0.48, 0.47), 1.0)
 		"label":
 			m = StandardMaterial3D.new()
 			m.albedo_texture = _tex("paint_label.png")

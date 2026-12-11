@@ -19,6 +19,27 @@ const MID_SPOTS := [Vector3(0.35, -1.65, 6.1), Vector3(2.45, -1.65, 6.1), Vector
 	Vector3(2.6, -1.65, 5.25), Vector3(0.22, -1.65, 5.3)]
 
 static var _meshes: Dictionary = {}
+var _probe: ReflectionProbe
+var _probe_captured := false
+var _probe_wait := 0.0
+
+## Reflections follow the storey's lamps: captured once when its lamps first burn steadily,
+## then simply dimmed with them (blackouts, flicker) - no per-frame cubemap rendering.
+func _process(delta: float) -> void:
+	if _probe == null or lamps.is_empty():
+		return
+	var lit := 0.0
+	for l in lamps:
+		lit = maxf(lit, l.brightness)
+	if not _probe_captured:
+		if lit >= 0.99:
+			_probe_wait += delta
+			if _probe_wait > 0.25:
+				_probe_captured = true
+				_probe.update_mode = ReflectionProbe.UPDATE_ALWAYS
+				_probe.set_deferred("update_mode", ReflectionProbe.UPDATE_ONCE)
+		return
+	_probe.intensity = lerpf(_probe.intensity, lit, minf(1.0, delta * 20.0))
 
 func build(p: FloorProfile) -> void:
 	profile = p
@@ -27,8 +48,7 @@ func build(p: FloorProfile) -> void:
 	position = Vector3(0, f * D.FH, 0)
 	rng.seed = p.seed_value + 7
 	_kit = Kit.new()
-	_structure()
-	_railings()
+	_template()
 	_door_wall()
 	_hall()
 	_signs()
@@ -43,90 +63,48 @@ func build(p: FloorProfile) -> void:
 	_lamps()
 
 # ------------------------------------------------------------------ structure
-func _structure() -> void:
-	var k := _kit
-	# floor landing + mid landing slabs
-	k.box("ceiling", Vector3(0, -D.SLAB, 0), Vector3(D.W, -0.02, D.YL))
-	k.box("tile", Vector3(0, -0.02, -D.WT), Vector3(D.W, 0, D.YL))
-	k.box("ceiling", Vector3(0, -D.HALF - D.SLAB, D.ZM0), Vector3(D.W, -D.HALF - 0.02, D.ZM1))
-	k.box("tile", Vector3(0, -D.HALF - 0.02, D.ZM0), Vector3(D.W, -D.HALF, D.ZM1))
-	# flight A (x XA0..W) down along +z
-	for i in D.NST - 1:
-		var z0 := D.YL + D.TR * i
-		var top := -D.RI * (i + 1)
-		k.prism_x("step", D.XA0, D.W, [Vector2(z0, top), Vector2(z0 + D.TR, top), Vector2(z0 + D.TR, top - 0.40), Vector2(z0, top - 0.25)])
-	k.prism_x("ceiling", D.XA0, D.W, [Vector2(D.YL, -0.17), Vector2(D.YL, -0.42), Vector2(D.ZM0, -D.HALF - 0.42), Vector2(D.ZM0, -D.HALF - 0.17)])
-	# flight B (x 0..XB1) down along -z
-	for i in D.NST - 1:
-		var z1 := D.ZM0 - D.TR * i
-		var top := -D.HALF - D.RI * (i + 1)
-		k.prism_x("step", 0.0, D.XB1, [Vector2(z1 - D.TR, top), Vector2(z1, top), Vector2(z1, top - 0.25), Vector2(z1 - D.TR, top - 0.40)])
-	k.prism_x("ceiling", 0.0, D.XB1, [Vector2(D.YL, -D.FH - 0.17), Vector2(D.YL, -D.FH - 0.42), Vector2(D.ZM0, -D.HALF - 0.42), Vector2(D.ZM0, -D.HALF - 0.17)])
-	# side + back walls for y 0..FH
-	k.box("wall", Vector3(-D.WT, 0, -D.WT), Vector3(0, D.FH, D.ZM1 + D.WT))
-	k.box("wall", Vector3(D.W, 0, -D.WT), Vector3(D.W + D.WT, D.FH, D.ZM1 + D.WT))
-	k.box("wall", Vector3(0, 0, D.ZM1), Vector3(D.W, D.FH, D.ZM1 + D.WT))
-	# ceiling details: smoke detector, cable channel over landing
-	k.cyl("plastic", Vector3(0.6, D.FH - D.SLAB - 0.04, 0.6), Vector3(0.6, D.FH - D.SLAB, 0.6), 0.055, 14)
-	k.box("plastic", Vector3(0.0, D.FH - D.SLAB - 0.03, 0.0), Vector3(0.035, D.FH - D.SLAB, D.YL))
-	k.box("plastic", Vector3(0.0, 0.0, 0.0), Vector3(0.012, 2.3, 0.03))   # vertical cable channel
-	# plinth strips (wear shows)
-	if profile.wear < 4:
-		k.box("tile", Vector3(0.0, 0.0, 0.0), Vector3(0.012, 0.08, D.YL))
-		k.box("tile", Vector3(D.W - 0.012, 0.0, 0.0), Vector3(D.W, 0.08, D.YL))
-		k.box("tile", Vector3(0.0, -D.HALF, D.ZM1 - 0.012), Vector3(D.W, -D.HALF + 0.08, D.ZM1))
+const TEMPLATE := preload("res://assets/models/floor_template.glb")
+const WALL_RAIL := preload("res://assets/models/wall_rail.glb")
 
-func _railings() -> void:
-	var k := _kit
-	var h := D.RAIL_H
-	var miss: float = [0.0, 0.0, 0.05, 0.3, 0.6][profile.wear]
-	_rail_run(Vector3(D.XA0 + 0.04, -0.075, D.YL + 0.15), Vector3(D.XA0 + 0.04, -D.HALF + 0.075, D.ZM0 - 0.15), miss)
-	_rail_run(Vector3(D.XB1 - 0.04, -D.HALF - 0.075, D.ZM0 - 0.15), Vector3(D.XB1 - 0.04, -D.FH + 0.075, D.YL + 0.15), miss)
-	# turn around the well end at the mid landing
-	var xa := D.XB1 - 0.04
-	var xb := D.XA0 + 0.04
-	var zz := D.ZM0 + 0.12
-	var ym := -D.HALF
-	k.cyl("steel", Vector3(xa, ym - 0.075 + h, D.ZM0 - 0.15), Vector3(xa, ym + h, zz), 0.024, 10)
-	k.cyl("steel", Vector3(xb, ym + 0.075 + h, D.ZM0 - 0.15), Vector3(xb, ym + h, zz), 0.024, 10)
-	k.cyl("steel", Vector3(xa, ym + h, zz), Vector3(xb, ym + h, zz), 0.024, 10)
-	for px in [xa, xb]:
-		k.cyl("steel", Vector3(px, ym, zz), Vector3(px, ym + h, zz), 0.02, 8)
-	for hh in [0.18, 0.36, 0.54, 0.72]:
-		k.cyl("steel", Vector3(xa, ym + hh, zz), Vector3(xb, ym + hh, zz), 0.008, 6)
-	# turn at the floor landing (joins flight A of this floor with flight B arriving from above)
-	zz = D.YL - 0.12
-	k.cyl("steel", Vector3(xb, -0.075 + h, D.YL + 0.15), Vector3(xb, h, zz), 0.024, 10)
-	k.cyl("steel", Vector3(xa, 0.075 + h, D.YL + 0.15), Vector3(xa, h, zz), 0.024, 10)
-	k.cyl("steel", Vector3(xa, h, zz), Vector3(xb, h, zz), 0.024, 10)
-	for px in [xa, xb]:
-		k.cyl("steel", Vector3(px, 0, zz), Vector3(px, h, zz), 0.02, 8)
+## Visual geometry of the storey comes from the Blender template (tools/blender/floor_template.py).
+## Node prefixes: S_ always, T_ finish (tiles, treads, skirting), R_ steel railing.
+func _template() -> void:
+	var t: Node3D = TEMPLATE.instantiate()
+	t.name = "Template"
+	add_child(t)
+	var unfinished := profile.wear >= 4
+	for mi in t.find_children("*", "MeshInstance3D", true, false):
+		var m := mi as MeshInstance3D
+		if unfinished and (m.name.begins_with("T_") or m.name.begins_with("R_")):
+			m.queue_free()
+			continue
+		apply_template_mats(m, profile.wear)
+	# steel railings and wet tiles need something to reflect: one static probe per storey
+	var rp := ReflectionProbe.new()
+	rp.name = "Reflections"
+	rp.update_mode = ReflectionProbe.UPDATE_ONCE
+	rp.interior = true
+	rp.box_projection = true
+	rp.size = Vector3(D.W + 0.3, D.FH + 0.4, D.ZM1 + 0.3)
+	rp.position = Vector3(D.W * 0.5, 0.0, D.ZM1 * 0.5)
+	rp.ambient_mode = ReflectionProbe.AMBIENT_DISABLED
+	rp.intensity = 0.0
+	add_child(rp)
+	_probe = rp
 
-func _rail_run(a: Vector3, b: Vector3, miss: float) -> void:
-	var h := D.RAIL_H
-	for i in 4:
-		var t := i / 3.0
-		var p := a.lerp(b, t)
-		_kit.cyl("steel", p, p + Vector3(0, h, 0), 0.02, 8)
-	_kit.cyl("steel", a + Vector3(0, h, 0), b + Vector3(0, h, 0), 0.024, 10)
-	for hh in [0.18, 0.36, 0.54, 0.72]:
-		if rng.randf() >= miss:
-			_kit.cyl("steel", a + Vector3(0, hh, 0), b + Vector3(0, hh, 0), 0.008, 6)
+static func apply_template_mats(m: MeshInstance3D, wear: int) -> void:
+	for i in m.mesh.get_surface_count():
+		var sm := m.mesh.surface_get_material(i)
+		if sm == null:
+			continue
+		var key := sm.resource_name
+		if key == "diffuser":
+			continue
+		m.set_surface_override_material(i, Mats.get_mat(key, wear, false))
 
 func _door_wall() -> void:
-	var k := _kit
-	var x0 := D.DOOR_X0
 	var x1 := D.DOOR_X1
-	k.box("wall", Vector3(-D.WT, 0, -D.WT), Vector3(x0 - 0.06, 2.25, 0))
-	k.box("wall", Vector3(x1 + 0.06, 0, -D.WT), Vector3(D.W + D.WT, 2.25, 0))
-	k.box("wall", Vector3(x0 - 0.06, D.DOOR_H + 0.06, -D.WT), Vector3(x1 + 0.06, 2.25, 0))
-	k.box("black", Vector3(-D.WT, 2.25, -D.WT), Vector3(D.W + D.WT, D.FH, 0.003))
-	# frame
-	k.box("black", Vector3(x0 - 0.06, 0, -D.WT - 0.01), Vector3(x0, D.DOOR_H + 0.06, 0.01))
-	k.box("black", Vector3(x1, 0, -D.WT - 0.01), Vector3(x1 + 0.06, D.DOOR_H + 0.06, 0.01))
-	k.box("black", Vector3(x0, D.DOOR_H, -D.WT - 0.01), Vector3(x1, D.DOOR_H + 0.06, 0.01))
-	# card reader
-	k.box("black", Vector3(x1 + 0.14, 1.15, 0.0), Vector3(x1 + 0.22, 1.3, 0.025))
+	var x0 := D.DOOR_X0
 	var led := MeshInstance3D.new()
 	var bm := BoxMesh.new()
 	bm.size = Vector3(0.02, 0.012, 0.006)
@@ -209,10 +187,10 @@ func _signs() -> void:
 		_kit.box("plastic", Vector3(right - 0.13, 2.9, 0.0), Vector3(right + 0.035, 2.93, 0.008))
 	var ex := MeshInstance3D.new()
 	var qm := QuadMesh.new()
-	qm.size = Vector2(0.34, 0.17)
+	qm.size = Vector2(0.36, 0.17)
 	ex.mesh = qm
 	ex.material_override = Mats.get_mat("exit_sign")
-	ex.position = Vector3(D.W - 0.006, 1.9, 0.9)
+	ex.position = Vector3(D.W - 0.0315, 1.9, 0.9)
 	ex.rotation.y = -PI / 2
 	if "mirrored_exit" in p.anomalies:
 		ex.scale.x = -1.0
@@ -500,16 +478,16 @@ func _wall_rails() -> void:
 			continue
 		if profile.wear >= 4 and rng.randf() < 0.5:
 			continue
-		var kk := Kit.new()
-		kk.beam("wood", defs[i][0], defs[i][1], 0.045, 0.07)
-		var mi := MeshInstance3D.new()
-		mi.mesh = kk.build(mats)
+		var a: Vector3 = defs[i][0]
+		var b: Vector3 = defs[i][1]
+		var mi: Node3D = WALL_RAIL.instantiate()
+		for r in mi.find_children("*", "MeshInstance3D", true, false):
+			(r as MeshInstance3D).set_surface_override_material(0, mats["wood"])
+		mi.transform = Transform3D(Basis.looking_at(b - a, Vector3.UP) * Basis.from_scale(Vector3(1, 1, a.distance_to(b))), (a + b) * 0.5)
 		add_child(mi)
 		var wr := Props.WallRail.new()
 		wr.key = key
 		wr.mesh_node = mi
-		var a: Vector3 = defs[i][0]
-		var b: Vector3 = defs[i][1]
 		wr.add_box_shape(Vector3(0.12, 0.12, a.distance_to(b)))
 		wr.transform = Transform3D(Basis.looking_at(b - a, Vector3.UP), (a + b) * 0.5)
 		add_child(wr)

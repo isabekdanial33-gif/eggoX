@@ -28,8 +28,7 @@ var _mat: StandardMaterial3D
 var _hum: AudioStreamPlayer3D
 var _rng := RandomNumberGenerator.new()
 
-static var _body_mesh: CylinderMesh
-static var _disc_mesh: CylinderMesh
+const MODEL := preload("res://assets/models/lamp.glb")
 
 func setup(seed_value: int, is_dead: bool, fault: float, is_red: bool) -> void:
 	_rng.seed = seed_value
@@ -37,26 +36,17 @@ func setup(seed_value: int, is_dead: bool, fault: float, is_red: bool) -> void:
 	faulty = fault
 	red = is_red
 	timeout = _rng.randf_range(20.0, 40.0)
-	if _body_mesh == null:
-		_body_mesh = CylinderMesh.new()
-		_body_mesh.top_radius = 0.19; _body_mesh.bottom_radius = 0.19; _body_mesh.height = 0.055
-		_body_mesh.radial_segments = 24
-		_disc_mesh = CylinderMesh.new()
-		_disc_mesh.top_radius = 0.165; _disc_mesh.bottom_radius = 0.165; _disc_mesh.height = 0.01
-		_disc_mesh.radial_segments = 24
-	var body := MeshInstance3D.new()
-	body.mesh = _body_mesh
-	body.material_override = Mats.get_mat("plastic")
-	body.position.y = -0.028
-	add_child(body)
 	var col := Color(1.0, 0.35, 0.3) if red else Color(0.97, 0.98, 1.0)
 	_mat = Mats.emissive(col, 0.0)
-	var disc := MeshInstance3D.new()
-	disc.mesh = _disc_mesh
-	disc.material_override = _mat
-	disc.position.y = -0.06
-	disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(disc)
+	var body: Node3D = MODEL.instantiate()
+	for mi in body.find_children("*", "MeshInstance3D", true, false):
+		var m := mi as MeshInstance3D
+		if m.name.contains("diffuser"):
+			m.set_surface_override_material(0, _mat)
+			m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		else:
+			StairFloor.apply_template_mats(m, 0)
+	add_child(body)
 	light = OmniLight3D.new()
 	light.position.y = -0.18
 	light.omni_range = 8.5

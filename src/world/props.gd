@@ -48,7 +48,7 @@ class LootBox extends Interactable:
 
 class WallRail extends Interactable:
 	var key := ""
-	var mesh_node: MeshInstance3D
+	var mesh_node: Node3D
 	func get_prompt(_p: Node) -> String:
 		return "Отломать поручень (дрова)"
 	func interact(player: Node) -> void:

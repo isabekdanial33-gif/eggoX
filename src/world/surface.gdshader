@@ -1,0 +1,60 @@
+shader_type spatial;
+// Shared surface shader for the stairwell: PBR textures with brightness/tint control,
+// wall scratches, wear grime. Uses the mesh UV (template models from Blender, 1 UV = 1 m)
+// or, with use_world, a world-space box projection for code-built geometry.
+render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_schlick_ggx;
+
+uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D normal_tex : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D rough_tex : hint_default_white, filter_linear_mipmap, repeat_enable;
+uniform sampler2D scratch_tex : hint_default_black, filter_linear_mipmap, repeat_enable;
+uniform bool use_world = false;
+uniform float tile = 1.0;
+uniform vec3 tint = vec3(1.0);
+uniform float gray_mix = 0.0;
+uniform float bright = 1.0;
+uniform float contrast = 1.0;
+uniform float pivot = 0.18;
+uniform float rough_lo = 0.5;
+uniform float rough_hi = 0.9;
+uniform float normal_strength = 1.0;
+uniform float scratch_scale = 0.32;
+uniform float scratch_amount = 0.0;
+uniform vec3 scratch_color = vec3(0.4, 0.42, 0.34);
+uniform float metallic = 0.0;
+uniform float grime = 0.0;
+
+varying vec3 wpos;
+varying vec3 wnrm;
+
+void vertex() {
+	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	wnrm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+}
+
+void fragment() {
+	vec2 uv = UV;
+	if (use_world) {
+		vec3 an = abs(wnrm);
+		if (an.y > an.x && an.y > an.z) uv = wpos.xz;
+		else if (an.x > an.z) uv = wpos.zy;
+		else uv = wpos.xy;
+	}
+	vec2 tuv = uv / tile;
+	vec3 c = texture(albedo_tex, tuv).rgb;
+	float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+	c = mix(c, vec3(l), gray_mix);
+	c = max(mix(vec3(pivot), c, contrast), vec3(0.0));
+	c *= bright * tint;
+	float s = texture(scratch_tex, uv * scratch_scale).r * scratch_amount;
+	c = mix(c, scratch_color, clamp(s, 0.0, 1.0));
+	// grime: low on the wall and in large-scale blotches, grows with wear
+	float blot = texture(albedo_tex, uv * 0.11 + vec2(0.37, 0.61)).r;
+	c *= 1.0 - grime * (0.35 * smoothstep(0.35, 0.75, blot));
+	ALBEDO = c;
+	float r = texture(rough_tex, tuv).r;
+	ROUGHNESS = clamp(mix(rough_lo, rough_hi, r) - s * 0.25, 0.02, 1.0);
+	METALLIC = metallic;
+	NORMAL_MAP = texture(normal_tex, tuv).rgb;
+	NORMAL_MAP_DEPTH = normal_strength;
+}

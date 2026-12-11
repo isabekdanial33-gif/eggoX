@@ -14,28 +14,17 @@ var _voice_said := false
 var _brick: Node3D
 var _busy := false
 
-static var _leaf_mesh: ArrayMesh
+const LEAF := preload("res://assets/models/door_leaf.glb")
 
 func setup(k: String, f: int, led_mat: StandardMaterial3D) -> void:
 	kind = k
 	floor_index = f
 	_led = led_mat
 	set_blocking(true)
-	if _leaf_mesh == null:
-		var kit := Kit.new()
-		var w := Dims.DOOR_X1 - Dims.DOOR_X0
-		var h := Dims.DOOR_H
-		kit.box("black", Vector3(0, 0, -0.025), Vector3(0.08, h, 0.025))
-		kit.box("black", Vector3(w - 0.08, 0, -0.025), Vector3(w, h, 0.025))
-		kit.box("black", Vector3(0, h - 0.08, -0.025), Vector3(w, h, 0.025))
-		kit.box("black", Vector3(0, 0, -0.025), Vector3(w, 0.25, 0.025))
-		kit.box("glass", Vector3(0.08, 0.25, -0.006), Vector3(w - 0.08, h - 0.08, 0.006))
-		kit.cyl("steel", Vector3(w - 0.14, 0.95, 0.05), Vector3(w - 0.14, 1.35, 0.05), 0.014, 8)
-		kit.cyl("steel", Vector3(w - 0.14, 0.95, -0.05), Vector3(w - 0.14, 1.35, -0.05), 0.014, 8)
-		_leaf_mesh = kit.build(Mats.table(0))
-	var mi := MeshInstance3D.new()
-	mi.mesh = _leaf_mesh
-	add_child(mi)
+	var leaf: Node3D = LEAF.instantiate()
+	for mi in leaf.find_children("*", "MeshInstance3D", true, false):
+		StairFloor.apply_template_mats(mi as MeshInstance3D, 0)
+	add_child(leaf)
 	add_box_shape(Vector3(Dims.DOOR_X1 - Dims.DOOR_X0, Dims.DOOR_H, 0.06), Vector3((Dims.DOOR_X1 - Dims.DOOR_X0) * 0.5, Dims.DOOR_H * 0.5, 0))
 	match kind:
 		"intro":

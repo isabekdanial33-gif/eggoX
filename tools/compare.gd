@@ -30,6 +30,9 @@ func _ready() -> void:
 	for c in root.hud.get_children():
 		if c is CanvasItem:
 			c.visible = false
+	var f0: StairFloor = root.streamer.get_floor(0)
+	if f0 and f0.door:
+		f0.door.set_open(0.0)
 	var cam := Camera3D.new()
 	cam.keep_aspect = Camera3D.KEEP_WIDTH
 	cam.fov = rad_to_deg(2.0 * atan(18.0 / 22.0))
@@ -55,6 +58,12 @@ func _ready() -> void:
 		img.flip_x()
 		img.save_png(out + "/game_" + key + ".png")
 		print("shot ", key)
+	# rough performance check from the stair view (vsync off)
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	await _frames(120)
+	var t0 := Time.get_ticks_usec()
+	await _frames(600)
+	print("PERF avg fps: %.0f  (%s)" % [600.0 / ((Time.get_ticks_usec() - t0) / 1e6), RenderingServer.get_video_adapter_name()])
 	get_tree().quit()
 
 func _frames(n: int) -> void:
