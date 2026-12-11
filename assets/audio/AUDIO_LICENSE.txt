@@ -1,0 +1,18 @@
+THE BACKSTAIRS - AUDIO LICENSE
+==============================
+
+All audio files in this directory (assets/audio/music/*.ogg and
+assets/audio/sfx/*.ogg) were procedurally generated specifically for this
+project by the script tools/audio/make_audio.py, using numerical synthesis
+(oscillators, filtered noise, modal resonators, algorithmic reverb) written
+from scratch in Python/numpy and encoded to Ogg Vorbis with ffmpeg/libvorbis.
+
+No third-party recordings, samples, loops, sound libraries, presets or
+copyrighted music were used or downloaded. No AI audio models were used.
+
+The audio is dedicated to the public domain under Creative Commons CC0 1.0
+Universal (https://creativecommons.org/publicdomain/zero/1.0/). You may copy,
+modify, distribute and use it, including commercially, without asking
+permission and without attribution.
+
+To regenerate: python3 tools/audio/make_audio.py

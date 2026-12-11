@@ -1,0 +1,15 @@
+plaster_grey_04_diff.jpg https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/plaster_grey_04/plaster_grey_04_diff_2k.jpg
+plaster_grey_04_nor.jpg https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/plaster_grey_04/plaster_grey_04_nor_gl_2k.jpg
+plaster_grey_04_rough.jpg https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/plaster_grey_04/plaster_grey_04_rough_2k.jpg
+granite_tile_diff.jpg https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/granite_tile/granite_tile_diff_2k.jpg
+granite_tile_nor.jpg https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/granite_tile/granite_tile_nor_gl_2k.jpg
+granite_tile_rough.jpg https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/granite_tile/granite_tile_rough_2k.jpg
+granite_tile_02_diff.jpg https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/granite_tile_02/granite_tile_02_diff_2k.jpg
+granite_tile_02_nor.jpg https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/granite_tile_02/granite_tile_02_nor_gl_2k.jpg
+granite_tile_02_rough.jpg https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/granite_tile_02/granite_tile_02_rough_2k.jpg
+dark_wood_diff.jpg https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/dark_wood/dark_wood_diff_2k.jpg
+dark_wood_nor.jpg https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/dark_wood/dark_wood_nor_gl_2k.jpg
+dark_wood_rough.jpg https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/dark_wood/dark_wood_rough_2k.jpg
+concrete_floor_01_diff.jpg https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/concrete_floor_01/concrete_floor_01_diff_2k.jpg
+concrete_floor_01_nor.jpg https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/concrete_floor_01/concrete_floor_01_nor_gl_2k.jpg
+concrete_floor_01_rough.jpg https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/concrete_floor_01/concrete_floor_01_rough_2k.jpg
