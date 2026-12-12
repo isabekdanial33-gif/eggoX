@@ -9,7 +9,7 @@ var player: Node3D
 var monsters_root: Node3D
 var tension := 0.0
 var _t := 10.0
-var _cooldown_monster := 240.0
+var _cooldown_monster := 120.0
 
 func _process(delta: float) -> void:
 	if player == null:
@@ -31,7 +31,7 @@ func _pick(depth: int) -> String:
 	var opts := ["knock_below", "steps_below", "silence"]
 	if depth > 5: opts += ["stinger", "blackout"]
 	if depth > 15: opts.append("wave")
-	if depth >= 30 and _cooldown_monster <= 0.0 and get_tree().get_nodes_in_group("monster").is_empty():
+	if depth >= 8 and _cooldown_monster <= 0.0 and get_tree().get_nodes_in_group("monster").is_empty():
 		opts.append("monster")
 		opts.append("monster")
 	return opts.pick_random()
@@ -64,13 +64,23 @@ func _fire(ev: String, depth: int) -> void:
 			tension *= 0.8
 
 func spawn_monster(depth: int) -> void:
-	_cooldown_monster = randf_range(300.0, 600.0)
+	# deeper = sooner again and nastier: crawlers from B, flickerers from C, the painter from D
+	_cooldown_monster = randf_range(150.0, 360.0) * clampf(1.2 - depth * 0.006, 0.5, 1.2)
+	var pool: Array[String] = ["crawler"]
+	if depth >= 30:
+		pool += ["flickerer", "flickerer"]
+	if depth >= 60:
+		pool += ["painter", "painter"]
+	var kind: String = pool.pick_random()
 	var m: Monster
-	if depth >= 60 and randf() < 0.5:
-		m = Painter.new()
-	else:
-		m = Flickerer.new()
-		lighting.start_blackout(randf_range(4.0, 7.0))
+	match kind:
+		"painter":
+			m = Painter.new()
+		"flickerer":
+			m = Flickerer.new()
+			lighting.start_blackout(randf_range(4.0, 7.0))
+		_:
+			m = Crawler.new()
 	m.player = player
 	m.lighting = lighting
 	m.s = StairPath.project(player.global_position) + StairPath.floor_len() * 1.1

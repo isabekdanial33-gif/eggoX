@@ -483,11 +483,15 @@ func _container(kind: String, zone: String) -> void:
 	lb.label = def[1]
 	lb.key = "c%d:%d:%d" % [Game.epoch, f, _loot_i]
 	_loot_i += 1
+	if Game.flags.get("broken", {}).has(lb.key):
+		return
 	lb.opened = Game.flags.get("taken", {}).has(lb.key)
 	var own: Array = def[2]
 	for j in rng.randi_range(1, 3):
 		if rng.randf() < 0.85:
 			lb.loot.append(own[rng.randi() % own.size()] if not own.is_empty() and rng.randf() < 0.6 else Items.roll(zone, rng))
+	lb.breakable = kind in ["wood_crate", "military", "box", "trashbag"]
+	lb.wooden = kind in ["wood_crate", "military"]
 	lb.add_child(ItemModels.model_node(def[0], parts, 1.0, Color.WHITE, profile.wear))
 	lb.add_box_shape(sz + Vector3(0.04, 0.04, 0.04), Vector3(0, sz.y * 0.5, 0))
 	lb.transform = t

@@ -25,6 +25,8 @@ var end_panel: PanelContainer
 var _note_text: Label
 var _death_text: Label
 var _end_text: Label
+var hurt_rect: ColorRect
+var _hurt := 0.0
 var _sub_t := 0.0
 var _msg_t := 0.0
 var near_fire := false
@@ -41,6 +43,7 @@ void fragment() {
 """
 
 func _ready() -> void:
+	add_to_group("hud")
 	layer = 10
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	ui_root = Control.new()
@@ -57,6 +60,17 @@ func _ready() -> void:
 	sm.shader = sh
 	vignette.material = sm
 	add_child(vignette)
+	hurt_rect = ColorRect.new()
+	hurt_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	hurt_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var hm := ShaderMaterial.new()
+	var hsh := Shader.new()
+	hsh.code = VIGNETTE_SHADER
+	hm.shader = hsh
+	hm.set_shader_parameter("tint", Color(0.45, 0.0, 0.0))
+	hm.set_shader_parameter("strength", 0.0)
+	hurt_rect.material = hm
+	add_child(hurt_rect)
 	add_child(ui_root)
 	var dot := ColorRect.new()
 	dot.color = Color(1, 1, 1, 0.55)
@@ -195,6 +209,12 @@ func _process(delta: float) -> void:
 	_msg_t -= delta
 	subtitle.modulate.a = clampf(_sub_t, 0.0, 1.0)
 	message.modulate.a = clampf(_msg_t, 0.0, 1.0)
+	if _hurt > 0.0:
+		_hurt = maxf(0.0, _hurt - delta * 1.4)
+		(hurt_rect.material as ShaderMaterial).set_shader_parameter("strength", _hurt * 1.6)
+
+func flash_hurt(amount: float) -> void:
+	_hurt = clampf(maxf(_hurt, amount), 0.0, 1.0)
 
 func set_prompt(t: String) -> void:
 	prompt.text = ("[E] " + t) if t != "" else ""

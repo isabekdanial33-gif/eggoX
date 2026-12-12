@@ -34,6 +34,9 @@ var _shake := 0.0
 var _flame_t := 0.0
 var surface_provider: Callable
 var hands: Hands
+var _hit_shake := 0.0
+var _spot_energy := 2.4
+var _knock := Vector3.ZERO
 
 func _ready() -> void:
 	add_to_group("player")
@@ -136,8 +139,9 @@ func _physics_process(delta: float) -> void:
 	var spd := CROUCH if crouching else (SPRINT if running else WALK)
 	spd *= lerpf(0.75, 1.0, st_mult)
 	var hv := dir * spd
-	velocity.x = move_toward(velocity.x, hv.x, 12.0 * delta)
-	velocity.z = move_toward(velocity.z, hv.z, 12.0 * delta)
+	velocity.x = move_toward(velocity.x, hv.x, 12.0 * delta) + _knock.x
+	velocity.z = move_toward(velocity.z, hv.z, 12.0 * delta) + _knock.z
+	_knock = Vector3.ZERO
 	if not is_on_floor():
 		velocity.y -= 9.8 * delta
 	elif input_enabled and Input.is_action_just_pressed("jump") and not crouching:
@@ -152,7 +156,8 @@ func _physics_process(delta: float) -> void:
 	_shake = lerpf(_shake, clampf((40.0 - Game.stats.sanity) / 40.0, 0.0, 1.0), delta)
 	head.position.y = lerpf(head.position.y, eye + bob, 12.0 * delta)
 	head.position.x = cos(_bob_t) * 0.012 * clampf(hs / 2.0, 0.0, 1.0)
-	camera.rotation.z = sin(Time.get_ticks_msec() * 0.0017) * 0.01 * _shake
+	_hit_shake = maxf(0.0, _hit_shake - delta * 2.5)
+	camera.rotation.z = sin(Time.get_ticks_msec() * 0.0017) * 0.01 * _shake + sin(Time.get_ticks_msec() * 0.06) * 0.05 * _hit_shake * _hit_shake
 
 	# footsteps + noise
 	if is_on_floor() and hs > 0.3:
@@ -211,12 +216,17 @@ func toggle_light() -> void:
 func _update_light(delta: float) -> void:
 	var inv := Game.inventory
 	var on := inv.light_on
-	_spot.visible = on and inv.light_item == "flashlight"
-	_flame.visible = on and inv.light_item in ["lighter", "matches", "torch"]
+	_spot.visible = on and inv.light_item in ["flashlight", "big_flashlight"]
+	if _spot.visible:
+		var big := inv.light_item == "big_flashlight"
+		_spot.spot_range = 22.0 if big else 14.0
+		_spot.spot_angle = 30.0 if big else 26.0
+		_spot.light_energy = _spot_energy * (1.6 if big else 1.0)
+	_flame.visible = on and inv.light_item in ["lighter", "matches", "torch", "oil_lamp"]
 	if _flame.visible:
 		_flame_t += delta
-		var base := {"matches": 0.7, "lighter": 0.9, "torch": 2.0}.get(inv.light_item, 1.0) as float
-		_flame.omni_range = 6.0 if inv.light_item == "torch" else 3.5
+		var base := {"matches": 0.7, "lighter": 0.9, "torch": 2.0, "oil_lamp": 1.5}.get(inv.light_item, 1.0) as float
+		_flame.omni_range = {"torch": 6.0, "oil_lamp": 5.0}.get(inv.light_item, 3.5) as float
 		_flame.light_energy = base * (0.85 + 0.15 * sin(_flame_t * 17.0) * sin(_flame_t * 5.3))
 
 ## 0..1 light the player's own source puts on a point (monsters use it).
@@ -228,11 +238,31 @@ func hand_light_at(p: Vector3) -> float:
 	if _spot.visible:
 		var fwd := -camera.global_transform.basis.z
 		if fwd.dot((p - eye).normalized()) > cos(deg_to_rad(26.0)):
-			return clampf(1.0 - d / 14.0, 0.0, 1.0)
+			return clampf(1.0 - d / _spot.spot_range, 0.0, 1.0)
 		return 0.0
 	if _flame.visible:
 		return clampf(1.0 - d / _flame.omni_range, 0.0, 1.0) * 0.8
 	return 0.0
+
+## A creature reached you: health drops, the view jolts, you are pushed back. Death if health runs out.
+func hurt(dmg: float, from_pos: Vector3, reason: String) -> void:
+	if Game.dead:
+		return
+	if Game.inventory.has("jacket"):
+		dmg *= 0.85
+	Game.stats.health = maxf(0.0, Game.stats.health - dmg)
+	Game.stats.sanity = maxf(0.0, Game.stats.sanity - dmg * 0.25)
+	_hit_shake = 1.0
+	var away := global_position - from_pos
+	away.y = 0
+	if away.length() > 0.01:
+		_knock = away.normalized() * 2.2
+	Audio.play_at("hit_flesh", camera.global_position, -2.0, 0.15)
+	var hud := get_tree().get_first_node_in_group("hud")
+	if hud:
+		hud.call("flash_hurt", clampf(dmg / 40.0, 0.3, 1.0))
+	if Game.stats.health <= 0.0:
+		Game.kill(reason)
 
 # ---------------------------------------------------------------- story hooks
 func on_jacket_taken() -> void:

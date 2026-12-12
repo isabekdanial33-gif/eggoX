@@ -6,6 +6,7 @@ extends Node3D
 ## The held model is drawn at 1/5 scale, 5x closer to the eye: it looks the same but never sinks
 ## into a wall you stand next to (it stays inside the player's capsule).
 
+const D = preload("res://src/world/dims.gd")
 const VM_SCALE := 0.2
 const REST := Vector3(0.23, -0.25, -0.43)     # in "normal" metres (before VM_SCALE)
 
@@ -207,20 +208,35 @@ func _do_hit() -> void:
 		if b:
 			b.apply_central_impulse((fwd + Vector3(0, 0.3, 0)) * dmg * 0.04)
 			hit_any = true
-	# walls: a dull knock (and the noise carries)
-	var ray := PhysicsRayQueryParameters3D.create(eye, eye + fwd * reach, 1)
+	# walls, crates, rails: the ray sees both solid geometry (1) and interactables (2)
+	var ray := PhysicsRayQueryParameters3D.create(eye, eye + fwd * reach, 1 | 2)
 	var hit := space.intersect_ray(ray)
 	if not hit.is_empty():
-		Audio.play_at("knock", hit.position, -8.0, 0.2)
-		Game.noise.emit(hit.position, 0.6)
 		var c2: Object = hit.get("collider")
 		var n2 := c2 as Node
 		while n2 and not n2.has_method("on_weapon_hit"):
 			n2 = n2.get_parent()
+			if n2 is StairFloor or n2 == null:
+				n2 = null
+				break
 		if n2:
 			n2.call("on_weapon_hit", _held)
+		else:
+			# the steel railing of the stair well rings; concrete gives a dull knock
+			var lp: Vector3 = hit.position
+			var fl := _floor_of(c2 as Node)
+			if fl:
+				lp = fl.to_local(hit.position)
+			var metal := lp.x > D.XB1 - 0.15 and lp.x < D.XA0 + 0.15 and lp.z > D.ZM0 - 0.2 and lp.z < D.YL + 0.2
+			Audio.play_at("hit_metal" if metal else "knock", hit.position, -4.0 if metal else -8.0, 0.2)
+		Game.noise.emit(hit.position, 0.6)
 	elif hit_any:
 		Audio.play_at("debris_fall", eye + fwd * reach * 0.7, -10.0, 0.2)
+
+func _floor_of(n: Node) -> Node3D:
+	while n and not (n is StairFloor):
+		n = n.get_parent()
+	return n as Node3D
 
 ## Drop (power 0) or throw (power 0..1) one of the held item.
 func drop_held(power: float) -> void:

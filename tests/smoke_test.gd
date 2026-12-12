@@ -113,6 +113,33 @@ func _ready() -> void:
 		rt.call("take_hit", 20.0, Vector3.FORWARD)
 		await frames(3)
 		check(iw.get_child_count() == n0 + 1, "a killed rat drops raw meat")
+	# combat: a crawler comes in the dark, strikes (hurts, does not kill outright), dies to blows
+	Game.inventory.light_on = false
+	var cr := Crawler.new()
+	cr.player = player
+	cr.lighting = root.lighting
+	cr.s = StairPath.project(player.global_position) + 0.6
+	root.monsters.add_child(cr)
+	cr.global_position = StairPath.point(cr.s)
+	var hp0 := Game.stats.health
+	await get_tree().create_timer(2.5).timeout
+	check(Game.stats.health < hp0 and not Game.dead, "a crawler strikes: health %.0f -> %.0f, still alive" % [hp0, Game.stats.health])
+	Game.stats.health = 100.0
+	for i in 2:
+		cr.take_hit(30.0, Vector3.FORWARD)
+	check(cr.dead, "two crowbar blows kill a crawler")
+	check(get_tree().get_nodes_in_group("monster").is_empty(), "a dead monster no longer counts")
+	cr.queue_free()
+	for kind in [Flickerer, Painter]:
+		var mm: Monster = kind.new()
+		mm.player = player
+		mm.lighting = root.lighting
+		mm.s = StairPath.project(player.global_position) + 6.0
+		root.monsters.add_child(mm)
+		mm.take_hit(20.0, Vector3.FORWARD)
+		check(not mm.dead and mm.hp < 200.0, "%s takes a hit and keeps standing" % mm.get_class())
+		mm.queue_free()
+	await frames(3)
 	# stair path round trip
 	var s := StairPath.project(player.global_position)
 	check(StairPath.point(s).distance_to(player.global_position) < 2.5, "stair path projection")

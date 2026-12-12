@@ -31,6 +31,38 @@ class LootBox extends Interactable:
 	var opened := false
 	var label := "ящик"
 	var key := ""
+	var breakable := false        # wooden crates / boxes / bags can be smashed with a weapon
+	var wooden := false           # ... and wooden ones fall apart into planks
+	var _hits := 0
+	func on_weapon_hit(item: String) -> void:
+		if not breakable:
+			Audio.play_at("hit_metal", global_position + Vector3(0, 0.3, 0), -6.0, 0.15)
+			return
+		Audio.play_at("hit_wood" if wooden else "debris_fall", global_position + Vector3(0, 0.3, 0), -2.0, 0.15)
+		_hits += 1
+		var need := 1 if float(Items.info(item).get("dmg", 8)) >= 30 else (2 if float(Items.info(item).get("dmg", 8)) >= 16 else 3)
+		if _hits < need:
+			return
+		var iw := get_tree().get_first_node_in_group("item_world")
+		var up := global_position + Vector3(0, 0.35, 0)
+		if iw:
+			if not opened:
+				for id in loot:
+					iw.call("spawn", id, 1, -1.0, up + Vector3(randf_range(-0.15, 0.15), 0, randf_range(-0.15, 0.15)), Vector3(randf_range(-1, 1), 1.5, randf_range(-1, 1)))
+			if wooden:
+				iw.call("spawn", "plank", randi_range(1, 2), -1.0, up, Vector3(0, 1.0, 0), Vector3(2, 1, 3))
+				if randf() < 0.6:
+					iw.call("spawn", "nails", randi_range(3, 8), -1.0, up, Vector3(0.5, 1.2, 0))
+		if key != "":
+			var t: Dictionary = Game.flags.get("taken", {})
+			t[key] = true
+			var broken: Dictionary = Game.flags.get("broken", {})
+			broken[key] = true
+			Game.flags["broken"] = broken
+			Game.flags["taken"] = t
+		Audio.play_at("wood_break" if wooden else "debris_fall", global_position, 0.0)
+		Game.noise.emit(global_position, 0.8)
+		queue_free()
 	func get_prompt(_p: Node) -> String:
 		return ("Обыскать: " + label) if not opened else ""
 	func interact(_p: Node) -> void:
@@ -64,10 +96,29 @@ class LootBox extends Interactable:
 class WallRail extends Interactable:
 	var key := ""
 	var mesh_node: Node3D
+	var _hits := 0
 	func get_prompt(_p: Node) -> String:
 		return "Отломать поручень (дрова)"
+	func on_weapon_hit(item: String) -> void:
+		Audio.play_at("hit_wood", global_position, -2.0, 0.15)
+		_hits += 1
+		var it := Items.info(item)
+		if _hits >= (1 if it.get("chop", false) or it.get("pry", false) else 3):
+			_break()
+	func _break() -> void:
+		Audio.play_at("wood_break", global_position, -2.0)
+		Game.emit_signal("noise", global_position, 1.0)
+		var iw := get_tree().get_first_node_in_group("item_world")
+		if iw:
+			iw.call("spawn", "wood", 1, -1.0, global_position + Vector3(0, 0.1, 0), Vector3(0, 0.5, 0), Vector3(1, 2, 1))
+		else:
+			Game.inventory.add("wood")
+		Game.flags[key] = true
+		if mesh_node:
+			mesh_node.queue_free()
+		queue_free()
 	func interact(player: Node) -> void:
-		var ok := Game.inventory.has("rebar") or randf() < 0.45
+		var ok := Items.tool_with("pry", Game.inventory) != "" or randf() < 0.45
 		Audio.play_at("debris_fall", global_position, 0.0)
 		Game.emit_signal("noise", global_position, 1.0)
 		if not ok:
