@@ -537,6 +537,15 @@ func _props() -> void:
 	# detail layer: dust/trash grows with wear
 	_scatter("paper", Mats.get_mat("plastic", p.wear), p.wear * 2, Vector3(0.2, 0, 0.2), Vector3(2.6, 0, 1.4), 0.002)
 	_scatter("butt", Mats.get_mat("plastic", p.wear), p.wear * 4, Vector3(0.2, 0, 0.2), Vector3(2.6, 0, 1.4), 0.0)
+	# stray rats: more of them deeper down, some of them hungry
+	if p.landing != "rat_nest" and rng.randf() < clampf(0.12 + p.depth * 0.012, 0.0, 0.7):
+		for i in rng.randi_range(1, 2):
+			var on_mid := rng.randf() < 0.6
+			var area := Rect2(0.15, D.ZM0 + 0.1, D.W - 0.3, D.ZM1 - D.ZM0 - 0.25) if on_mid else Rect2(0.15, 0.15, D.W - 0.3, D.YL - 0.3)
+			var rt := Props.Rat.new()
+			add_child(rt)
+			rt.setup(Vector3(rng.randf_range(area.position.x, area.end.x), -D.HALF if on_mid else 0.0, rng.randf_range(area.position.y, area.end.y)),
+				p.seed_value + 50 + i, area, p.zone in ["D", "E"] and rng.randf() < 0.4)
 	if "bucket_center" in p.anomalies:
 		_bucket_at(Vector3(1.4, -D.HALF, 5.65), 3)
 	if "jacket_on_rail" in p.anomalies:
@@ -612,10 +621,11 @@ func _landing_special() -> void:
 			_occupied.append(Rect2(1.95, 5.95, 0.7, 0.45))
 			k.box("cloth", mid + Vector3(0.6, 0, 0.35), mid + Vector3(1.2, 0.12, 0.7))
 			k.box("cardboard", mid + Vector3(0.75, 0.12, 0.4), mid + Vector3(1.1, 0.2, 0.65))
-			for i in rng.randi_range(1, 3):
+			for i in rng.randi_range(2, 4):
 				var r := Props.Rat.new()
 				add_child(r)
-				r.setup(mid + Vector3(rng.randf_range(-0.8, 0.8), 0, rng.randf_range(-0.4, 0.4)), p.seed_value + i)
+				r.setup(mid + Vector3(rng.randf_range(-0.8, 0.8), 0, rng.randf_range(-0.4, 0.4)), p.seed_value + i,
+					Rect2(0.15, D.ZM0 + 0.1, D.W - 0.3, D.ZM1 - D.ZM0 - 0.25), p.zone in ["D", "E"] and rng.randf() < 0.5)
 		"camp":
 			_occupied.append(Rect2(0.15, 5.7, 0.95, 0.7))
 			_occupied.append(Rect2(1.6, 5.15, 0.8, 0.8))

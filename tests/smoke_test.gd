@@ -102,6 +102,17 @@ func _ready() -> void:
 	await frames(30)
 	check(iw.get_child_count() == n_items + 1 and not Game.inventory.has("crowbar"), "threw the crowbar into the world")
 	check(iw.snapshot().size() >= 1, "thrown items are kept for the save")
+	# rats: real animated model; a hit kills one and leaves meat on the floor
+	var rats := get_tree().get_nodes_in_group("rat")
+	check(rats.size() > 0, "rats live on the deep floors (%d)" % rats.size())
+	if rats.size() > 0:
+		var rt: Node3D = rats[0]
+		var ap := rt.find_child("AnimationPlayer", true, false) as AnimationPlayer
+		check(ap != null and ap.has_animation("run") and ap.has_animation("idle"), "rat has run and idle animations")
+		var n0: int = iw.get_child_count()
+		rt.call("take_hit", 20.0, Vector3.FORWARD)
+		await frames(3)
+		check(iw.get_child_count() == n0 + 1, "a killed rat drops raw meat")
 	# stair path round trip
 	var s := StairPath.project(player.global_position)
 	check(StairPath.point(s).distance_to(player.global_position) < 2.5, "stair path projection")

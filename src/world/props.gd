@@ -135,37 +135,69 @@ class Campfire extends Interactable:
 			queue_free()
 
 class Rat extends Interactable:
+	## A real rat (scanned model, rigged in tools/blender/rat.py): wanders, flees from you,
+	## squeaks. Catch it with E (better with gloves or a tool) or kill it with a swing.
+	## Deep down some rats are hungry and bite.
+	const MODEL := preload("res://assets/models/creatures/rat.glb")
 	var home := Vector3.ZERO
+	var area := Rect2(0.15, 5.05, 2.5, 1.2)       # where it may run, floor space (x, z)
+	var aggressive := false
 	var _target := Vector3.ZERO
 	var _t := 0.0
+	var _bite_t := 0.0
+	var _flee_t := 0.0
 	var _rng := RandomNumberGenerator.new()
-	func setup(pos: Vector3, seed_value: int) -> void:
+	var _anim: AnimationPlayer
+	var _speed := 0.0
+	func setup(pos: Vector3, seed_value: int, rect := Rect2(), aggro := false) -> void:
 		_rng.seed = seed_value
 		home = pos
 		position = pos
 		_target = pos
-		var mi := MeshInstance3D.new()
-		var cm := CapsuleMesh.new(); cm.radius = 0.045; cm.height = 0.2
-		mi.mesh = cm
-		mi.rotation.x = PI / 2
-		mi.position.y = 0.045
-		mi.material_override = Mats.get_mat("rat")
-		add_child(mi)
-		var tail := MeshInstance3D.new()
-		var tm := CylinderMesh.new(); tm.top_radius = 0.004; tm.bottom_radius = 0.008; tm.height = 0.16
-		tail.mesh = tm
-		tail.rotation.x = PI / 2
-		tail.position = Vector3(0, 0.03, -0.17)
-		tail.material_override = Mats.get_mat("rat")
-		add_child(tail)
-		add_box_shape(Vector3(0.3, 0.2, 0.35), Vector3(0, 0.1, 0))
+		aggressive = aggro
+		if rect.has_area():
+			area = rect
+		add_to_group("rat")
+		var m: Node3D = MODEL.instantiate()
+		m.rotation.y = PI          # the scan's head looks along +Z; nodes walk towards -Z
+		add_child(m)
+		for mi in m.find_children("*", "MeshInstance3D", true, false):
+			(mi as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		_anim = m.find_child("AnimationPlayer", true, false) as AnimationPlayer
+		if _anim:
+			for a in ["run", "idle"]:
+				if _anim.has_animation(a):
+					_anim.get_animation(a).loop_mode = Animation.LOOP_LINEAR
+			_anim.play("idle")
+			_anim.seek(_rng.randf() * 1.5)
+		add_box_shape(Vector3(0.3, 0.2, 0.4), Vector3(0, 0.1, 0))
 	func get_prompt(_p: Node) -> String:
 		return "Поймать крысу"
 	func _process(delta: float) -> void:
 		_t -= delta
+		_bite_t -= delta
+		_flee_t -= delta
 		var pl := get_tree().get_first_node_in_group("player") as Node3D
-		var speed := 0.6
-		if pl and pl.global_position.distance_to(global_position) < 2.2:
+		var speed := 0.5
+		var dist := 99.0
+		if pl:
+			dist = pl.global_position.distance_to(global_position)
+		var same_level := pl != null and absf(pl.global_position.y - global_position.y) < 1.2
+		if aggressive and same_level and dist < 3.2 and _flee_t <= 0.0:
+			# hunts: runs at your feet and bites
+			var to := pl.global_position - global_position
+			to.y = 0
+			_target = position + to.normalized() * minf(to.length(), 1.0)
+			speed = 2.4
+			if dist < 0.55 and _bite_t <= 0.0:
+				_bite_t = 1.6
+				_flee_t = 1.2
+				var dmg := 2.0 if Game.inventory.has("boots") else 5.0
+				Game.stats.health = maxf(0.0, Game.stats.health - dmg)
+				Game.stats.sanity = maxf(0.0, Game.stats.sanity - 2.0)
+				Audio.play_at("rat_squeak", global_position, 2.0)
+				Game.notify("Крыса укусила за ногу!", 2.0)
+		elif same_level and dist < 2.2:
 			var away := (global_position - pl.global_position)
 			away.y = 0
 			_target = position + away.normalized() * 1.2
@@ -178,15 +210,38 @@ class Rat extends Interactable:
 			_target = home + Vector3(_rng.randf_range(-0.8, 0.8), 0, _rng.randf_range(-0.5, 0.5))
 			if _rng.randf() < 0.2:
 				Audio.play_at("rat_squeak", global_position, -10.0)
-		_target.x = clampf(_target.x, 0.15, Dims.W - 0.15)
-		_target.z = clampf(_target.z, Dims.ZM0 + 0.15, Dims.ZM1 - 0.15)
+		_target.x = clampf(_target.x, area.position.x, area.end.x)
+		_target.z = clampf(_target.z, area.position.y, area.end.y)
 		var d := _target - position
 		d.y = 0
-		if d.length() > 0.05:
+		var moving := d.length() > 0.05
+		if moving:
 			position += d.normalized() * minf(speed * delta, d.length())
-			look_at(global_position + d.normalized(), Vector3.UP)
+			var look := global_position + d.normalized()
+			look.y = global_position.y
+			look_at(look, Vector3.UP)
+		_speed = lerpf(_speed, speed if moving else 0.0, minf(1.0, delta * 8.0))
+		if _anim:
+			if _speed > 0.2:
+				if _anim.current_animation != "run":
+					_anim.play("run", 0.12)
+				_anim.speed_scale = clampf(_speed / 1.0, 0.6, 3.0)
+			elif _anim.current_animation != "idle":
+				_anim.play("idle", 0.25)
+				_anim.speed_scale = 1.0
+	func take_hit(_dmg: float, dir: Vector3) -> void:
+		Audio.play_at("rat_squeak", global_position, 4.0)
+		var iw := get_tree().get_first_node_in_group("item_world")
+		if iw:
+			var w: WorldItem = iw.call("spawn", "rat_raw", 1, -1.0, global_position + Vector3(0, 0.05, 0), dir * 1.5 + Vector3(0, 1.0, 0), Vector3(0, 0, 8))
+			w.rotation.z = PI / 2
+		queue_free()
 	func interact(_p: Node) -> void:
-		var chance := 0.35 + (0.35 if Game.inventory.has("rebar") else 0.0)
+		var chance := 0.35
+		if Game.inventory.has("gloves"):
+			chance += 0.25
+		if Items.tool_with("pry", Game.inventory) != "":
+			chance += 0.2
 		if randf() < chance:
 			Game.inventory.add("rat_raw")
 			Audio.play_at("rat_squeak", global_position, 0.0)
@@ -194,5 +249,9 @@ class Rat extends Interactable:
 			queue_free()
 		else:
 			Audio.play_at("rat_scurry", global_position, -2.0)
-			Game.notify("Вырвалась.")
+			if not Game.inventory.has("gloves") and randf() < 0.4:
+				Game.stats.health = maxf(0.0, Game.stats.health - 3.0)
+				Game.notify("Вырвалась и укусила.", 2.0)
+			else:
+				Game.notify("Вырвалась.")
 			_target = home + Vector3(_rng.randf_range(-1, 1), 0, _rng.randf_range(-0.6, 0.6))
