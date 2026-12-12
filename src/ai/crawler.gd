@@ -16,20 +16,37 @@ func _init() -> void:
 	attack_cd = 1.2
 	kill_reason = "Ползун. Он дотянулся до ног."
 
+const MODEL := preload("res://assets/models/creatures/crawler.glb")
+
+var _pitch := 0.0
+
+## A starved, grey, hairless man on his knees and long arms (MakeHuman CC0 base, posed and animated in
+## tools/blender/monsters.py): idle / walk / run / attack / hurt / death.
 func _build_body() -> Node3D:
 	var root := Node3D.new()
-	var kit := Kit.new()
-	# a long low body on its belly, head up, two long arms reaching forward
-	kit.cyl("m", Vector3(0, 0.22, 0.55), Vector3(0, 0.28, -0.25), 0.16, 8)
-	kit.cyl("m", Vector3(0, 0.28, -0.25), Vector3(0, 0.42, -0.45), 0.1, 8)
-	kit.cyl("m", Vector3(-0.18, 0.3, -0.15), Vector3(-0.3, 0.02, -0.7), 0.04, 6)
-	kit.cyl("m", Vector3(0.18, 0.3, -0.15), Vector3(0.3, 0.02, -0.65), 0.04, 6)
-	kit.cyl("m", Vector3(-0.1, 0.15, 0.55), Vector3(-0.22, 0.04, 1.2), 0.05, 6)
-	kit.cyl("m", Vector3(0.1, 0.15, 0.55), Vector3(0.2, 0.04, 1.15), 0.05, 6)
-	var mi := MeshInstance3D.new()
-	mi.mesh = kit.build({"m": Mats.get_mat("monster")})
-	root.add_child(mi)
+	var m: Node3D = MODEL.instantiate()
+	m.rotation.y = PI            # the model looks along +Z; monsters face -Z
+	root.add_child(m)
+	for mi in m.find_children("*", "MeshInstance3D", true, false):
+		(mi as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	return root
+
+## Lies along the steps: the body tilts with the flight so the hands are on a step, not inside it.
+func _animate(delta: float) -> void:
+	super._animate(delta)
+	if _body == null:
+		return
+	var dir := 1.0
+	if player:
+		dir = signf(StairPath.project(player.global_position) - s)
+		if dir == 0.0:
+			dir = 1.0
+	var a := StairPath.point(s - dir * 0.45)
+	var b := StairPath.point(s + dir * 0.45)
+	var h := Vector2(b.x - a.x, b.z - a.z).length()
+	var want := clampf(atan2(b.y - a.y, maxf(h, 0.05)), -0.6, 0.6)
+	_pitch = lerpf(_pitch, want, minf(1.0, delta * 6.0))
+	_body.rotation.x = _pitch
 
 func _lit() -> float:
 	var l := 0.0
