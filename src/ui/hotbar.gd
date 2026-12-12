@@ -14,10 +14,11 @@ var _last_sel := -1
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	theme = UITheme.get_theme()
-	set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	# anchors + explicit offsets: a plain `position` here put the bar off-screen (top-left)
 	var w := Inventory.HOTBAR * (CELL + 6) - 6
-	position = Vector2(-w * 0.5, -CELL - 26)
-	size = Vector2(w, CELL)
+	anchor_left = 0.5; anchor_right = 0.5; anchor_top = 1.0; anchor_bottom = 1.0
+	offset_left = -w * 0.5; offset_right = w * 0.5
+	offset_top = -CELL - 26; offset_bottom = -26
 	for i in Inventory.HOTBAR:
 		var p := Panel.new()
 		p.position = Vector2(i * (CELL + 6), 0)

@@ -184,6 +184,34 @@ func _ready() -> void:
 			player.crouching = false
 		await frames(3)
 		check(get_tree().get_nodes_in_group("built").is_empty() and (Game.flags["built"] as Dictionary).values().all(func(a): return (a as Array).is_empty()), "crouch + E takes it apart")
+	# furniture on the mid landing (1.5 m deep): the bed lies across the view, the shelf goes flush to the wall
+	Game.inventory.add("plank", 6)
+	Game.inventory.add("nails", 8)
+	Game.inventory.add("rag", 2)
+	var ym := -Dims.HALF
+	for job in [["bed", Vector3(1.0, ym + 0.05, 5.0), Vector3(1.0, ym, 5.85)],
+			["shelf", Vector3(2.0, ym + 0.05, 5.2), Vector3(2.35, ym + 0.5, 6.4)]]:
+		var feet: Vector3 = job[1]
+		var d: Vector3 = job[2] - (feet + Vector3(0, 1.62, 0))
+		player.global_position = feet
+		player.velocity = Vector3.ZERO
+		player.rotation.y = atan2(-d.x, -d.z)
+		player.look_pitch = atan2(d.y, Vector2(d.x, d.z).length())
+		player.head.rotation.x = player.look_pitch
+		player.build.idx = BuildPieces.ORDER.find(job[0])
+		player.build.enter()
+		await frames(5)
+		player.global_position = feet
+		await frames(2)
+		check(player.build._valid, "a %s fits on the mid landing (%s)" % [job[0], player.build._why])
+		player.build.try_place()
+		await get_tree().create_timer(1.2).timeout
+		player.build.leave()
+	var furn := get_tree().get_nodes_in_group("built")
+	check(furn.size() == 2, "bed and shelf stand (%d)" % furn.size())
+	for b in furn:
+		(b as BuiltPiece).dismantle()
+	await frames(3)
 	# stair path round trip
 	var s := StairPath.project(player.global_position)
 	check(StairPath.point(s).distance_to(player.global_position) < 2.5, "stair path projection")

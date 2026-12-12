@@ -9,6 +9,7 @@ extends Node3D
 const D = preload("res://src/world/dims.gd")
 const VM_SCALE := 0.2
 const REST := Vector3(0.23, -0.25, -0.43)     # in "normal" metres (before VM_SCALE)
+const REST_LONG := Vector3(0.31, -0.33, -0.5)  # weapons: fist low right, the head ends right of the crosshair
 
 var player: Node3D
 var camera: Camera3D
@@ -70,8 +71,10 @@ func _pose(id: String) -> void:
 		if it.get("flip", false):
 			b = Basis(Vector3.RIGHT, PI) * b
 		var c := Vector3(0, sz.y * 0.5, 0)       # model centre (normalised: bottom at 0)
-		_model.transform = Transform3D(b, -(b * c) + Vector3(0, longest * 0.32, 0))
-		_pivot.transform = Transform3D(Basis(Vector3.RIGHT, -0.55) * Basis(Vector3.FORWARD, 0.25), REST)
+		# grip at 35% of the length; leaning forward ~40 deg and a little to the left, a diagonal
+		# from the lower right corner instead of a pole standing upright in the view
+		_model.transform = Transform3D(b, -(b * c) + Vector3(0, longest * 0.15, 0))
+		_pivot.transform = Transform3D(Basis(Vector3.RIGHT, -0.7) * Basis(Vector3.FORWARD, -0.15), REST_LONG)
 	else:
 		var k := clampf(0.16 / maxf(longest, 0.01), 0.35, 1.0)
 		_model.scale = Vector3.ONE * k

@@ -125,16 +125,24 @@ func _update_target() -> void:
 	q.exclude = ex
 	var hit := space.intersect_ray(q)
 	var target := eye + fwd * 2.4
+	var yaw := snappedf(atan2(fwd.x, fwd.z), deg_to_rad(15.0)) + rot
+	if id == "bed":
+		yaw += PI / 2.0               # lies across the view: the landings are wide, not deep
 	if not hit.is_empty():
 		target = hit["position"]
 		var n: Vector3 = hit["normal"]
 		if n.y < 0.6:
-			target += n * (size.z * 0.5 + 0.06)
+			var wn := Vector3(n.x, 0.0, n.z).normalized()
+			var wall_yaw := atan2(wn.x, wn.z)
+			if id in ["bed", "shelf"]:
+				# furniture goes flush against the wall you point at (the bed along it)
+				yaw = wall_yaw + rot + (PI / 2.0 if id == "bed" else 0.0)
+			var rel := yaw - wall_yaw
+			var depth := absf(cos(rel)) * size.z + absf(sin(rel)) * size.x
+			target += wn * (depth * 0.5 + 0.06)
 	var dq := PhysicsRayQueryParameters3D.create(target + Vector3(0, 0.6, 0), target - Vector3(0, 3.0, 0), 1)
 	dq.exclude = ex
 	var down := space.intersect_ray(dq)
-	var yaw := atan2(fwd.x, fwd.z)
-	yaw = snappedf(yaw, deg_to_rad(15.0)) + rot
 	_valid = false
 	_why = ""
 	if down.is_empty():
