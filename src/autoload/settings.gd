@@ -58,6 +58,7 @@ func _register_inputs() -> void:
 func load_settings() -> void:
 	var c := ConfigFile.new()
 	if c.load(PATH) != OK:
+		quality = detect_quality()
 		return
 	quality = c.get_value("gfx", "quality", quality)
 	fov = c.get_value("gfx", "fov", fov)
@@ -90,12 +91,22 @@ func apply_window() -> void:
 		return
 	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if fullscreen else DisplayServer.WINDOW_MODE_WINDOWED)
 
+## First launch: strong GPUs start on "ultra" (maximum), others on "medium" (60 FPS on weak PCs).
+func detect_quality() -> String:
+	if DisplayServer.get_name() == "headless" or RenderingServer.get_current_rendering_method() == "gl_compatibility":
+		return "medium"
+	var gpu := RenderingServer.get_video_adapter_name().to_upper()
+	for tag in ["RTX 30", "RTX 40", "RTX 50", "RX 68", "RX 69", "RX 7", "RX 9", "ARC B"]:
+		if gpu.contains(tag):
+			return "ultra"
+	return "medium"
+
 ## How many lamps get a real OmniLight (others are emissive only).
 func light_budget() -> int:
-	return {"low": 4, "medium": 6, "high": 8, "ultra": 10}.get(quality, 6)
+	return {"low": 4, "medium": 6, "high": 8, "ultra": 16}.get(quality, 6)
 
 func shadow_lights() -> int:
-	return {"low": 0, "medium": 1, "high": 2, "ultra": 3}.get(quality, 1)
+	return {"low": 0, "medium": 1, "high": 2, "ultra": 6}.get(quality, 1)
 
 func apply_graphics(env: Environment, vp: Viewport) -> void:
 	var q := quality
@@ -104,8 +115,17 @@ func apply_graphics(env: Environment, vp: Viewport) -> void:
 	env.ssao_intensity = 1.6
 	env.ssil_enabled = q == "ultra"
 	env.ssr_enabled = q == "ultra"
+	env.ssr_max_steps = 96
 	env.glow_enabled = q != "low"
-	env.volumetric_fog_enabled = false
+	# ultra = maximum: dusty air in the stairwell catches the lamp light (volumetric fog)
+	env.volumetric_fog_enabled = q == "ultra"
+	env.volumetric_fog_density = 0.007
+	env.volumetric_fog_albedo = Color(0.85, 0.85, 0.8)
+	env.volumetric_fog_length = 24.0
+	env.volumetric_fog_detail_spread = 1.5
+	env.volumetric_fog_ambient_inject = 0.0
+	RenderingServer.positional_soft_shadow_filter_set_quality(
+		RenderingServer.SHADOW_QUALITY_SOFT_ULTRA if q == "ultra" else RenderingServer.SHADOW_QUALITY_SOFT_LOW)
 	if vp:
 		# Compatibility (OpenGL) renderer: used automatically on PCs without Vulkan. No FSR / FXAA there.
 		var compat := RenderingServer.get_current_rendering_method() == "gl_compatibility"
@@ -117,9 +137,11 @@ func apply_graphics(env: Environment, vp: Viewport) -> void:
 		else:
 			vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if q in ["low", "medium"] else Viewport.SCALING_3D_MODE_BILINEAR
 			vp.scaling_3d_scale = scale
-			vp.msaa_3d = Viewport.MSAA_2X if q == "ultra" else Viewport.MSAA_DISABLED
+			vp.msaa_3d = Viewport.MSAA_4X if q == "ultra" else Viewport.MSAA_DISABLED
+			vp.use_taa = q == "ultra"
 			vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if q != "ultra" else Viewport.SCREEN_SPACE_AA_DISABLED
-		vp.positional_shadow_atlas_size = 1024 if q in ["low", "medium"] else 2048
+			vp.mesh_lod_threshold = 0.0 if q == "ultra" else 1.0
+		vp.positional_shadow_atlas_size = {"low": 1024, "medium": 1024, "high": 2048, "ultra": 4096}.get(q, 2048)
 
 func db(v: float) -> float:
 	return linear_to_db(maxf(v, 0.0001))

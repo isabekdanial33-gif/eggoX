@@ -79,7 +79,7 @@ func _make_environment() -> void:
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(0.5, 0.52, 0.45)
-	env.ambient_light_energy = 0.025
+	env.ambient_light_energy = 0.04
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.tonemap_mode = Environment.TONE_MAPPER_AGX
 	env.tonemap_exposure = 1.1
@@ -90,13 +90,21 @@ func _make_environment() -> void:
 	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_EXPONENTIAL
 	env.fog_light_color = Color(0, 0, 0)
-	env.fog_density = 0.045
+	env.fog_density = 0.025
 	env.fog_sky_affect = 0.0
 	env.adjustment_enabled = true
 	env.adjustment_saturation = 0.92
 	env.adjustment_contrast = 1.05
 	var we := WorldEnvironment.new()
 	we.environment = env
+	# eyes adapt to the dark: dim stairwells become readable, a lamp next to you does not blow out
+	var ca := CameraAttributesPractical.new()
+	ca.auto_exposure_enabled = RenderingServer.get_current_rendering_method() != "gl_compatibility"
+	ca.auto_exposure_scale = 0.25
+	ca.auto_exposure_speed = 0.6
+	ca.auto_exposure_min_sensitivity = 60.0
+	ca.auto_exposure_max_sensitivity = 1100.0
+	we.camera_attributes = ca
 	add_child(we)
 
 func _apply_gfx() -> void:

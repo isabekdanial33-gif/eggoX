@@ -66,7 +66,7 @@ static func _surface_mat(key: String, wear: int, world: bool) -> ShaderMaterial:
 			else:
 				m = _surf("painted_plaster_wall", 1.65, Vector3(0.118, 0.142, 0.052), 1.0 / 0.383, 1.6, 0.383, 0.72, 0.9, 0.5, wear, world)
 				m.set_shader_parameter("scratch_tex", load("res://assets/textures/scratches.png"))
-				m.set_shader_parameter("scratch_amount", 0.5 + 0.15 * wear)
+				m.set_shader_parameter("scratch_amount", 0.3 + 0.12 * wear)
 				m.set_shader_parameter("scratch_scale", 0.32)
 		"ceiling":
 			if raw:
@@ -151,7 +151,7 @@ static func get_mat(key: String, wear: int = 0, world: bool = true, lm: bool = f
 			m.clearcoat_enabled = wear < 2
 			m.clearcoat = 0.4
 		"steel":
-			m = _mk(key, "", 1.0, "", 0.1 + wear * 0.08, Color(0.8, 0.8, 0.82))
+			m = _mk(key, "", 1.0, "", 0.18 + wear * 0.08, Color(0.8, 0.8, 0.82))
 			m.metallic = 1.0
 			m.metallic_specular = 0.6
 		"black":

@@ -57,7 +57,12 @@ for k in (-1, 0, 1):
             z = 0.1 + zi * 0.46
             if 1.25 < x < 1.61 and 1.5 < z < 5.0: continue        # the well itself
             for h in (0.25, 1.1, 1.9):
-                EYES.append(g2b(x, walk_y(x, z) + h + k * FH, z) if False else Vector((x, -z, walk_y(x, z) + h + k * FH)))
+                EYES.append(Vector((x, -z, walk_y(x, z) + h + k * FH)))
+    # the hall behind the door: doors open (intro, false entrances), so the door wall is seen from there too
+    for xi in range(6):
+        for zi in range(4):
+            for h in (0.6, 1.6, 2.6):
+                EYES.append(Vector((-0.8 + xi * 0.8, 0.6 + zi * 1.1, h + k * FH)))
 print("cull eyes", len(EYES))
 removed = 0
 for o in targets:
@@ -114,13 +119,6 @@ for c in (storey,):
     pass
 for f in (2, 1, 0, -1, -2):
     dup_coll(door, g2b(0.3, f * FH, -0.065), f"door{f}")
-    for (a, b) in (((2.75, 0.88, 1.3), (2.75, -HALF + 0.88, 5.2)), ((2.75, 0.68, 1.3), (2.75, -HALF + 0.68, 5.2)),
-                   ((0.05, -HALF + 0.88, 5.2), (0.05, -FH + 0.88, 1.3)), ((0.05, -HALF + 0.68, 5.2), (0.05, -FH + 0.68, 1.3))):
-        A = g2b(a[0], f * FH + a[1], a[2]); B = g2b(b[0], f * FH + b[1], b[2]); d = B - A
-        q = (-d).to_track_quat("Y", "Z").to_matrix().to_4x4()
-        for o in rail.objects:
-            r = o.copy(); scn.collection.objects.link(r)
-            r.matrix_world = Matrix.Translation((A + B) / 2) @ q @ Matrix.Diagonal((1, d.length, 1, 1))
     for (x, y, z) in ((1.4, FH - SLAB, 0.8), (1.4, FH - HALF - SLAB, 5.65)):
         dup_coll(lampc, g2b(x, f * FH + y, z), f"lampbody{f}")
 # dark hall boxes behind the doors (so light leaking through the glass-less door frame is plausible)

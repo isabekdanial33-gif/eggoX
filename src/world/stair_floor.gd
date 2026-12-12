@@ -56,8 +56,9 @@ func _update_lightmap() -> void:
 	_lamp_b = b
 	_lamp_b2 = b2
 	for m in _lm_meshes:
-		m.set_instance_shader_parameter("lamp_b", b)
-		m.set_instance_shader_parameter("lamp_b2", b2)
+		if is_instance_valid(m):
+			m.set_instance_shader_parameter("lamp_b", b)
+			m.set_instance_shader_parameter("lamp_b2", b2)
 
 ## Reflections follow the storey's lamps: captured once when its lamps first burn steadily,
 ## then simply dimmed with them (blackouts, flicker) - no per-frame cubemap rendering.
@@ -101,7 +102,6 @@ func build(p: FloorProfile) -> void:
 
 # ------------------------------------------------------------------ structure
 const TEMPLATE := preload("res://assets/models/floor_template.glb")
-const WALL_RAIL := preload("res://assets/models/wall_rail.glb")
 const PROP_DIR := "res://assets/models/props/"
 static var _props_cache: Dictionary = {}
 
@@ -534,29 +534,27 @@ func _landing_special() -> void:
 			add_child(sp2)
 
 func _wall_rails() -> void:
-	# double wooden rails on the outer walls; each beam can be broken off for firewood
+	# double wooden rails on the outer walls (W_rail_i in the template, baked); each can be broken off for firewood
 	var defs := [
 		[Vector3(D.W - 0.05, 0.88, D.YL - 0.3), Vector3(D.W - 0.05, -D.HALF + 0.88, D.ZM0 + 0.3)],
 		[Vector3(D.W - 0.05, 0.68, D.YL - 0.3), Vector3(D.W - 0.05, -D.HALF + 0.68, D.ZM0 + 0.3)],
 		[Vector3(0.05, -D.HALF + 0.88, D.ZM0 + 0.3), Vector3(0.05, -D.FH + 0.88, D.YL - 0.3)],
 		[Vector3(0.05, -D.HALF + 0.68, D.ZM0 + 0.3), Vector3(0.05, -D.FH + 0.68, D.YL - 0.3)]]
-	var mats := {"wood": Mats.get_mat("wood", profile.wear)}
+	var tpl := get_node_or_null("Template")
 	for i in defs.size():
 		var key := "rail_%d_%d_%d" % [Game.epoch, f, i]
-		if Game.flags.get(key, false):
-			continue
-		if profile.wear >= 4 and rng.randf() < 0.5:
+		var mesh: Node3D = tpl.find_child("W_rail_%d" % i, true, false) if tpl else null
+		if Game.flags.get(key, false) or (profile.wear >= 4 and rng.randf() < 0.5):
+			if mesh:
+				for mi in mesh.find_children("*", "MeshInstance3D", true, false) + ([mesh] if mesh is MeshInstance3D else []):
+					_lm_meshes.erase(mi)
+				mesh.queue_free()
 			continue
 		var a: Vector3 = defs[i][0]
 		var b: Vector3 = defs[i][1]
-		var mi: Node3D = WALL_RAIL.instantiate()
-		for r in mi.find_children("*", "MeshInstance3D", true, false):
-			(r as MeshInstance3D).set_surface_override_material(0, mats["wood"])
-		mi.transform = Transform3D(Basis.looking_at(b - a, Vector3.UP) * Basis.from_scale(Vector3(1, 1, a.distance_to(b))), (a + b) * 0.5)
-		add_child(mi)
 		var wr := Props.WallRail.new()
 		wr.key = key
-		wr.mesh_node = mi
+		wr.mesh_node = mesh
 		wr.add_box_shape(Vector3(0.12, 0.12, a.distance_to(b)))
 		wr.transform = Transform3D(Basis.looking_at(b - a, Vector3.UP), (a + b) * 0.5)
 		add_child(wr)

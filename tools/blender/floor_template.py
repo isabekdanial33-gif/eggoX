@@ -404,6 +404,21 @@ def storey():
                 inward = -1 if xw > 1 else 1
                 cyl("S_fix", "steel", (xw, y, z), (xw + inward * 0.012, y, z), 0.025, 16)
                 cyl("S_fix", "steel", (xw + inward * 0.012, y, z), (xw + inward * 0.03, y + 0.03, z), 0.006, 8)
+    # ---------- wooden wall rails, one object each (W_rail_i): baked with the storey, hidden in game when broken off
+    rails = [((W - 0.05, 0.88, YL - 0.3), (W - 0.05, -HALF + 0.88, ZM0 + 0.3)),
+             ((W - 0.05, 0.68, YL - 0.3), (W - 0.05, -HALF + 0.68, ZM0 + 0.3)),
+             ((0.05, -HALF + 0.88, ZM0 + 0.3), (0.05, -FH + 0.88, YL - 0.3)),
+             ((0.05, -HALF + 0.68, ZM0 + 0.3), (0.05, -FH + 0.68, YL - 0.3))]
+    for i, (a, b) in enumerate(rails):
+        a, b = Vector(a), Vector(b)
+        zax = (a - b).normalized()
+        xax = Vector((0, 1, 0)).cross(zax).normalized()
+        yax = zax.cross(xax)
+        basis = Matrix((xax, yax, zax)).transposed()
+        t = bmesh.new()
+        bmesh.ops.create_cube(t, size=1.0, matrix=Matrix.Translation((a + b) / 2) @ basis.to_4x4() @ Matrix.Diagonal((0.045, 0.07, (a - b).length, 1)))
+        _bevel(t, 0.012, 3)
+        _commit(f"W_rail_{i}", "wood", t)
     # ---------- steel railing (handrail + 4 bars + posts with flanges)
     xa, xb = XB1 - 0.04, XA0 + 0.04
     nose = lambda z: -0.5 * (z - YL)                 # pitch line of flight A
