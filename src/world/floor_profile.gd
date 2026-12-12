@@ -82,8 +82,8 @@ static func generate(fl: int) -> FloorProfile:
 
 	# lamps
 	for i in 2:
-		p.lamp_dead[i] = rng.randf() < clampf(0.03 + d * 0.006, 0.0, 0.6)
-		p.lamp_faulty[i] = clampf(0.1 + d * 0.012, 0.0, 0.9) if rng.randf() < clampf(0.15 + d * 0.01, 0.0, 0.9) else 0.0
+		p.lamp_dead[i] = rng.randf() < clampf(0.1 + d * 0.008, 0.0, 0.7)
+		p.lamp_faulty[i] = clampf(0.3 + d * 0.012, 0.0, 1.0) if rng.randf() < clampf(0.35 + d * 0.01, 0.0, 0.95) else 0.0
 	if p.landing == "generator":
 		p.lamp_dead = [false, false]
 		p.lamp_faulty = [0.0, 0.0]
@@ -116,12 +116,12 @@ static func generate(fl: int) -> FloorProfile:
 		p.door_kind = "void"
 
 	# loot
-	var cmin := {"A": 0, "B": 1, "C": 1, "D": 2, "E": 2}
-	var cmax := {"A": 1, "B": 2, "C": 3, "D": 3, "E": 4}
+	var cmin := {"A": 1, "B": 1, "C": 2, "D": 2, "E": 2}
+	var cmax := {"A": 2, "B": 3, "C": 3, "D": 4, "E": 4}
 	p.containers = rng.randi_range(cmin[p.zone], cmax[p.zone])
 	if fl > 0:
 		p.containers = 0 if rng.randf() < 0.7 else 1
-	p.floor_pickups = rng.randi_range(0, 2 if d > 5 else 1)
+	p.floor_pickups = rng.randi_range(2, 4 if d > 5 else 3)
 	if d >= 10 and rng.randf() < (0.5 if p.landing == "camp" else 0.15):
 		p.note_id = rng.randi() % Game.NOTES_TOTAL
 		if Game.inventory.notes.has(p.note_id):

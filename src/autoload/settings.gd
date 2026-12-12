@@ -31,6 +31,8 @@ func _register_inputs() -> void:
 		"pause": [KEY_ESCAPE], "lean_look": [KEY_Q],
 		"debug_down": [KEY_F2], "debug_up": [KEY_F1], "debug_time": [KEY_F5],
 		"debug_overlay": [KEY_F3], "debug_blackout": [KEY_F6], "debug_monster": [KEY_F7],
+		"drop": [KEY_G], "build": [KEY_B], "rotate": [KEY_R],
+		"hot_1": [KEY_1], "hot_2": [KEY_2], "hot_3": [KEY_3], "hot_4": [KEY_4], "hot_5": [KEY_5], "hot_6": [KEY_6],
 	}
 	for a in keys:
 		if not InputMap.has_action(a):
@@ -39,6 +41,13 @@ func _register_inputs() -> void:
 			var ev := InputEventKey.new()
 			ev.physical_keycode = k
 			InputMap.action_add_event(a, ev)
+	var mouse := {"attack": MOUSE_BUTTON_LEFT, "alt": MOUSE_BUTTON_RIGHT, "next_item": MOUSE_BUTTON_WHEEL_DOWN, "prev_item": MOUSE_BUTTON_WHEEL_UP}
+	for a in mouse:
+		if not InputMap.has_action(a):
+			InputMap.add_action(a)
+		var mb := InputEventMouseButton.new()
+		mb.button_index = mouse[a]
+		InputMap.action_add_event(a, mb)
 	# gamepad
 	var pad := {
 		"interact": JOY_BUTTON_A, "light": JOY_BUTTON_Y, "inventory": JOY_BUTTON_BACK,

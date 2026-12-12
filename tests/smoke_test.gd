@@ -62,6 +62,46 @@ func _ready() -> void:
 			zones[sf.profile.zone] = true
 			print("   ", sf.profile.describe())
 	check(zones.size() == 5, "all depth zones A..E seen: %s" % str(zones.keys()))
+	# nothing generated sticks into a wall: every item / box / dressing model stays inside the shaft
+	var bad := []
+	var placed := 0
+	for fl in streamer.floors.keys():
+		var sfl: StairFloor = streamer.floors[fl]
+		for c in sfl.get_children():
+			if not (c is WorldItem or c is Props.LootBox or (c is Node3D and c.has_meta("deco"))):
+				continue
+			placed += 1
+			var bb := ItemModels.bounds(c)
+			var xf: Transform3D = (c as Node3D).transform
+			var wb := xf * bb
+			if wb.position.x < -0.012 or wb.end.x > Dims.W + 0.012 or wb.position.z < -0.012 or wb.end.z > Dims.ZM1 + 0.012:
+				bad.append("%s f%d %s" % [c.name, fl, str(wb)])
+	check(placed > 10, "floors carry items and dressing (%d)" % placed)
+	check(bad.is_empty(), "nothing placed inside a wall %s" % str(bad.slice(0, 4)))
+	# real items: pick one up from the floor, hold it, drop and throw it
+	var wi: WorldItem = null
+	for fl in streamer.floors.keys():
+		for c in streamer.floors[fl].get_children():
+			if c is WorldItem and wi == null:
+				wi = c
+	check(wi != null, "loot lies on the floors as real items")
+	if wi:
+		var id0 := wi.item
+		var before := Game.inventory.count(id0)
+		wi.interact(player)
+		check(Game.inventory.count(id0) == before + 1, "picked up %s into the inventory" % id0)
+	Game.inventory.add("crowbar")
+	var slot := Game.inventory.hotbar.find("crowbar")
+	check(slot >= 0, "a weapon goes to a quick slot")
+	player.hands.select(slot)
+	await frames(2)
+	check(player.hands._model != null, "the held crowbar is visible in the hand")
+	var iw: ItemWorld = root.get("items")
+	var n_items: int = iw.get_child_count()
+	player.hands.drop_held(0.8)
+	await frames(30)
+	check(iw.get_child_count() == n_items + 1 and not Game.inventory.has("crowbar"), "threw the crowbar into the world")
+	check(iw.snapshot().size() >= 1, "thrown items are kept for the save")
 	# stair path round trip
 	var s := StairPath.project(player.global_position)
 	check(StairPath.point(s).distance_to(player.global_position) < 2.5, "stair path projection")

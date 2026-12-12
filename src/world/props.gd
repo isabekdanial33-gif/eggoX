@@ -30,21 +30,36 @@ class LootBox extends Interactable:
 	var loot: Array = []
 	var opened := false
 	var label := "ящик"
+	var key := ""
 	func get_prompt(_p: Node) -> String:
 		return ("Обыскать: " + label) if not opened else ""
 	func interact(_p: Node) -> void:
 		if opened:
 			return
 		opened = true
+		if key != "":
+			var t: Dictionary = Game.flags.get("taken", {})
+			t[key] = true
+			Game.flags["taken"] = t
 		Audio.play_at("pickup", global_position, -2.0)
 		if loot.is_empty():
 			Game.notify("Пусто.")
 			return
 		var names: Array = []
+		var spilled := false
 		for id in loot:
-			Game.inventory.add(id)
-			names.append(Items.name_of(id))
-		Game.notify("Найдено: " + ", ".join(names), 3.5)
+			if Game.inventory.add(id) > 0:
+				names.append(Items.name_of(id))
+			else:
+				# no room: it stays here on the floor
+				var iw := get_tree().get_first_node_in_group("item_world")
+				if iw:
+					iw.call("spawn", id, 1, -1.0, global_position + Vector3(0, 0.5, 0))
+					spilled = true
+		if not names.is_empty():
+			Game.notify("Найдено: " + ", ".join(names), 3.5)
+		if spilled:
+			Game.notify("Рюкзак полон, остальное осталось рядом.", 3.0)
 
 class WallRail extends Interactable:
 	var key := ""

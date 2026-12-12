@@ -74,8 +74,16 @@ func to_dict(player_pos: Vector3) -> Dictionary:
 	return {
 		"version": 1, "world_seed": world_seed, "epoch": epoch, "deepest": deepest,
 		"clock": clock.total_min, "stats": stats.to_dict(), "inventory": inventory.to_dict(),
-		"flags": flags, "pos": [player_pos.x, player_pos.y, player_pos.z],
+		"flags": _flags_for_save(), "pos": [player_pos.x, player_pos.y, player_pos.z],
 	}
+
+var item_world: Node = null      # ItemWorld of the running game (dropped items)
+
+func _flags_for_save() -> Dictionary:
+	var fl := flags.duplicate(true)
+	if item_world and is_instance_valid(item_world):
+		fl["dropped"] = item_world.call("snapshot")
+	return fl
 
 func from_dict(d: Dictionary) -> void:
 	new_game(int(d.get("world_seed", 0)))

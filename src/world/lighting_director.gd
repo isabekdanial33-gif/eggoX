@@ -13,16 +13,19 @@ var blackout_left := 0.0
 var _rupture_after := false
 var _budget_t := 0.0
 var _wave: Array = []      # [[time_left, floor]]
-var _random_t := 60.0
+var _random_t := 50.0
+var _last_pp := Vector3.ZERO
 
 func _process(delta: float) -> void:
 	if player == null or streamer == null:
 		return
 	var lamps := streamer.all_lamps()
 	var pp := player.global_position
+	var moving := pp.distance_to(_last_pp) > 0.25 * delta
+	_last_pp = pp
 	for l in lamps:
 		if is_instance_valid(l):
-			l.update(delta, pp, tension)
+			l.update(delta, pp, tension, moving)
 	# blackout
 	if blackout_left > 0.0:
 		blackout_left -= delta
@@ -40,10 +43,10 @@ func _process(delta: float) -> void:
 				Audio.play_at("lamp_off", sf.global_position + Vector3(1.4, 1.5, 3), 4.0)
 	# random blackouts, more frequent deeper
 	var depth := -Game.current_floor
-	if depth > 5 and blackout_left <= 0.0:
+	if depth > 0 and blackout_left <= 0.0 and Game.flags.get("intro_done", false):
 		_random_t -= delta
 		if _random_t <= 0.0:
-			_random_t = maxf(45.0, 420.0 - depth * 4.0) * randf_range(0.6, 1.4)
+			_random_t = maxf(35.0, 200.0 - depth * 3.0) * randf_range(0.6, 1.4)
 			if randf() < 0.3 and depth > 15:
 				start_wave()
 			else:

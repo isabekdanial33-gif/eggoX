@@ -9,6 +9,7 @@ var fear: FearDirector
 var player: Player
 var hud: HUD
 var monsters: Node3D
+var items: ItemWorld
 var _debug_on := false
 var _last_floor := 999
 var _rumble_t := 30.0
@@ -25,6 +26,10 @@ func _ready() -> void:
 	monsters = Node3D.new()
 	monsters.name = "Monsters"
 	add_child(monsters)
+	items = ItemWorld.new()
+	items.name = "Items"
+	items.streamer = streamer
+	add_child(items)
 	player = Player.new()
 	player.name = "Player"
 	add_child(player)
@@ -42,7 +47,7 @@ func _ready() -> void:
 	fear.player = player
 	fear.monsters_root = monsters
 	add_child(fear)
-	for n in [streamer, monsters, player, lighting, fear]:
+	for n in [streamer, monsters, items, player, lighting, fear]:
 		n.process_mode = Node.PROCESS_MODE_PAUSABLE
 	hud = HUD.new()
 	add_child(hud)

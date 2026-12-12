@@ -13,8 +13,14 @@ var dead := false
 var faulty := 0.0
 var red := false
 var stable := false            # generator landings
-var sensor_range := 6.5
-var timeout := 30.0
+## The sensor only sees its own landing: the player's feet within ~0.9 m of the landing's level
+## and within SENSOR_R horizontally (on a flight both lamps at its ends see you).
+## Like a real motion sensor it needs movement: stand still long enough and it switches off.
+const SENSOR_R := 3.6
+const SENSOR_DY := 0.9
+var floor_y := 0.0             # local height of the landing this lamp lights (set by StairFloor)
+var timeout := 15.0            # standing still this long -> off
+var leave_timeout := 4.0       # after leaving the landing -> off
 var brightness := 0.0
 var forced_off := false
 
@@ -35,7 +41,8 @@ func setup(seed_value: int, is_dead: bool, fault: float, is_red: bool) -> void:
 	dead = is_dead
 	faulty = fault
 	red = is_red
-	timeout = _rng.randf_range(20.0, 40.0)
+	timeout = _rng.randf_range(10.0, 22.0)
+	leave_timeout = _rng.randf_range(2.5, 6.0)
 	var col := Color(1.0, 0.35, 0.3) if red else Color(0.97, 0.98, 1.0)
 	_mat = Mats.emissive(col, 0.0)
 	var body: Node3D = MODEL.instantiate()
@@ -67,10 +74,20 @@ func setup(seed_value: int, is_dead: bool, fault: float, is_red: bool) -> void:
 	add_child(_hum)
 	_apply()
 
-func update(delta: float, player_pos: Vector3, tension: float) -> void:
+func sees(player_pos: Vector3) -> bool:
+	var fy := global_position.y - position.y + floor_y
+	if absf(player_pos.y - fy) > SENSOR_DY:
+		return false
+	return Vector2(player_pos.x - global_position.x, player_pos.z - global_position.z).length() < SENSOR_R
+
+var _in_zone := false
+
+func update(delta: float, player_pos: Vector3, tension: float, moving := true) -> void:
 	_now += delta
-	if global_position.distance_to(player_pos + Vector3(0, 1.6, 0)) < sensor_range:
+	var inside := sees(player_pos)
+	if inside and (moving or not _in_zone):
 		_seen = _now
+	_in_zone = inside
 	var prev := brightness
 	if dead:
 		brightness = 0.0
@@ -92,10 +109,10 @@ func update(delta: float, player_pos: Vector3, tension: float) -> void:
 					state = S.ON
 			S.ON:
 				brightness = 1.0
-				if _now - _seen > timeout:
+				if _now - _seen > (timeout if _in_zone else leave_timeout):
 					state = S.OFF
 					_sfx("lamp_off")
-				elif not stable and faulty > 0.0 and _rng.randf() < faulty * delta * 0.06 * (1.0 + tension * 2.0):
+				elif not stable and faulty > 0.0 and _rng.randf() < faulty * delta * 0.15 * (1.0 + tension * 2.0):
 					state = S.FLICKER
 					_t = _rng.randf_range(0.2, 2.8)
 					_sfx("lamp_flicker")

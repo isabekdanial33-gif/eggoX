@@ -17,6 +17,7 @@ Settings="*res://src/autoload/settings.gd"
 Game="*res://src/autoload/game.gd"
 Audio="*res://src/autoload/audio.gd"
 SaveSystem="*res://src/autoload/save_system.gd"
+Icons="*res://src/autoload/icons.gd"
 
 [display]
 

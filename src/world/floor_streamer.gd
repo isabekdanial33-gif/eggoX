@@ -3,6 +3,9 @@ extends Node3D
 ## Keeps only the floors around the player in memory (endless in both directions).
 ## Builds at most one floor per frame. On a rupture (epoch change) everything is rebuilt.
 
+signal floor_built(f: int)
+signal floor_freed(f: int)
+
 const BELOW := 4
 const ABOVE := 2
 
@@ -17,6 +20,7 @@ func set_center(f: int, immediate := false) -> void:
 	center = f
 	for fl in floors.keys():
 		if fl < f - BELOW - 1 or fl > f + ABOVE + 1:
+			floor_freed.emit(fl)
 			floors[fl].queue_free()
 			floors.erase(fl)
 	var want: Array[int] = []
@@ -42,9 +46,11 @@ func _build_next() -> void:
 	add_child(sf)
 	sf.build(FloorProfile.generate(fl))
 	floors[fl] = sf
+	floor_built.emit(fl)
 
 func _on_epoch(_e: int) -> void:
 	for fl in floors.keys():
+		floor_freed.emit(fl)
 		floors[fl].queue_free()
 	floors.clear()
 	_queue.clear()

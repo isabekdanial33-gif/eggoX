@@ -33,6 +33,7 @@ var _bob_t := 0.0
 var _shake := 0.0
 var _flame_t := 0.0
 var surface_provider: Callable
+var hands: Hands
 
 func _ready() -> void:
 	add_to_group("player")
@@ -54,7 +55,7 @@ func _ready() -> void:
 	add_child(head)
 	camera = Camera3D.new()
 	camera.fov = Settings.fov
-	camera.near = 0.04
+	camera.near = 0.02
 	camera.far = 60.0
 	camera.current = true
 	head.add_child(camera)
@@ -80,6 +81,11 @@ func _ready() -> void:
 	_flame.position = Vector3(0.2, -0.25, -0.35)
 	_flame.visible = false
 	camera.add_child(_flame)
+	hands = Hands.new()
+	hands.name = "Hands"
+	hands.player = self
+	hands.camera = camera
+	camera.add_child(hands)
 	Game.register_player(self)
 	Settings.changed.connect(func(): camera.fov = Settings.fov)
 
@@ -92,6 +98,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		var dy := m.relative.y * Settings.mouse_sens * (-1.0 if Settings.invert_y else 1.0)
 		look_pitch = clampf(look_pitch - dy, deg_to_rad(-85), deg_to_rad(85))
 		head.rotation.x = look_pitch
+		hands.add_sway(m.relative)
+	elif Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and hands.handle_input(event):
+		pass
 	elif event.is_action_pressed("interact"):
 		if target and target.has_method("interact"):
 			target.interact(self)
@@ -154,6 +163,9 @@ func _physics_process(delta: float) -> void:
 
 	_update_target()
 	_update_light(delta)
+
+func spend_stamina(x: float) -> void:
+	stamina = maxf(0.0, stamina - x)
 
 func _footstep() -> void:
 	var surf := "tile"

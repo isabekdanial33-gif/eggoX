@@ -12,11 +12,6 @@ var lamps: Array[Lamp] = []
 var door: Door
 var rng := RandomNumberGenerator.new()
 var _kit: Kit
-var _used_spots: Array[int] = []
-
-const LAND_SPOTS := [Vector3(2.5, 0, 0.35), Vector3(2.55, 0, 1.15), Vector3(0.12, 0, 1.3)]
-const MID_SPOTS := [Vector3(0.35, -1.65, 6.1), Vector3(2.45, -1.65, 6.1), Vector3(1.4, -1.65, 6.2),
-	Vector3(2.6, -1.65, 5.25), Vector3(0.22, -1.65, 5.3)]
 
 static var _meshes: Dictionary = {}
 var _probe: ReflectionProbe
@@ -90,8 +85,8 @@ func build(p: FloorProfile) -> void:
 	_door_wall()
 	_hall()
 	_signs()
-	_props()
 	_landing_special()
+	_props()
 	var mi := MeshInstance3D.new()
 	mi.name = "Static"
 	mi.mesh = _kit.build(Mats.table(p.wear))
@@ -281,57 +276,150 @@ func _writing(t: String, pos: Vector3, rot_y: float, col := Color(0.12, 0.05, 0.
 	add_child(lab)
 
 # ------------------------------------------------------------------ props
-func _spot() -> Vector3:
-	var all := LAND_SPOTS + MID_SPOTS
-	for _i in 12:
-		var i := rng.randi() % all.size()
-		if not i in _used_spots:
-			_used_spots.append(i)
-			return all[i]
-	return Vector3(-99, 0, 0)
+## Walls things can stand against: [start (x,z), end (x,z), inward normal, floor y, landing 0/1].
+## Door swing (x 0.3..1.3, z 0..1.05 on the floor landing) and the walking lines stay free.
+const WALLS := [
+	[Vector2(D.W, 0.15), Vector2(D.W, D.YL - 0.12), Vector2(-1, 0), 0.0, 0],
+	[Vector2(1.55, 0.0), Vector2(D.W - 0.05, 0.0), Vector2(0, 1), 0.0, 0],
+	[Vector2(0.0, 1.1), Vector2(0.0, D.YL - 0.08), Vector2(1, 0), 0.0, 0],
+	[Vector2(0.1, D.ZM1), Vector2(D.W - 0.1, D.ZM1), Vector2(0, -1), -D.HALF, 1],
+	[Vector2(0.0, D.ZM0 + 0.5), Vector2(0.0, D.ZM1 - 0.05), Vector2(1, 0), -D.HALF, 1],
+	[Vector2(D.W, D.ZM0 + 0.5), Vector2(D.W, D.ZM1 - 0.05), Vector2(-1, 0), -D.HALF, 1],
+]
+const AREAS := [Rect2(0.02, 0.02, D.W - 0.04, D.YL - 0.04), Rect2(0.02, D.ZM0 + 0.02, D.W - 0.04, D.ZM1 - D.ZM0 - 0.04)]
+var _occupied: Array[Rect2] = []
+static var _model_sizes: Dictionary = {}
+var _loot_i := 0
+
+## A free place against a wall for a footprint `w` (along the wall) x `d` (away from it).
+## Returns the transform (model +Z faces away from the wall) or one with origin.x = -99.
+func _wall_slot(w: float, d: float, landing := -1, gap := 0.015, jitter := 0.0) -> Transform3D:
+	var cand: Array[int] = []
+	var weights: Array[float] = []
+	var total := 0.0
+	for i in WALLS.size():
+		if landing >= 0 and WALLS[i][4] != landing:
+			continue
+		var L: float = (WALLS[i][0] as Vector2).distance_to(WALLS[i][1])
+		if L >= w + 0.04:
+			cand.append(i)
+			weights.append(L)
+			total += L
+	if cand.is_empty():
+		return Transform3D(Basis(), Vector3(-99, 0, 0))
+	for _attempt in 28:
+		var r := rng.randf() * total
+		var wi := cand[0]
+		for j in cand.size():
+			r -= weights[j]
+			if r <= 0.0:
+				wi = cand[j]
+				break
+		var seg: Array = WALLS[wi]
+		var a: Vector2 = seg[0]
+		var b: Vector2 = seg[1]
+		var n: Vector2 = seg[2]
+		var along := (b - a).normalized()
+		var L := a.distance_to(b)
+		var yaw_j := rng.randf_range(-jitter, jitter)
+		# footprint grows a little when the thing is turned off the wall
+		var ww := w * absf(cos(yaw_j)) + d * absf(sin(yaw_j))
+		var dd := d * absf(cos(yaw_j)) + w * absf(sin(yaw_j))
+		if L < ww + 0.04:
+			continue
+		var t := rng.randf_range(ww * 0.5 + 0.02, L - ww * 0.5 - 0.02)
+		var c := a + along * t + n * (dd * 0.5 + gap)
+		var ext := Vector2(absf(along.x) * ww + absf(n.x) * dd, absf(along.y) * ww + absf(n.y) * dd)
+		var rect := Rect2(c - ext * 0.5, ext)
+		if not (AREAS[seg[4]] as Rect2).encloses(rect):
+			continue
+		var free := true
+		for o in _occupied:
+			if o.grow(0.025).intersects(rect):
+				free = false
+				break
+		if not free:
+			continue
+		_occupied.append(rect)
+		return Transform3D(Basis(Vector3.UP, atan2(n.x, n.y) + yaw_j), Vector3(c.x, seg[3], c.y))
+	return Transform3D(Basis(), Vector3(-99, 0, 0))
+
+func _model_size(model: String, parts: Array = [], scale := 1.0) -> Vector3:
+	var key := "%s|%s|%s" % [model, str(parts), scale]
+	if not _model_sizes.has(key):
+		var n := ItemModels.model_node(model, parts, scale)
+		_model_sizes[key] = ItemModels.bounds(n).size if n else Vector3(0.3, 0.3, 0.3)
+		if n:
+			n.free()
+	return _model_sizes[key]
+
+## Level dressing: a real model (Poly Haven CC0 or our props) standing against a wall.
+## The model's long side goes along the wall unless `face` (its front, +Z) must point into the room.
+func _deco(model: String, landing := -1, parts: Array = [], scale := 1.0, jitter := 0.25, face := false) -> Node3D:
+	var sz := _model_size(model, parts, scale)
+	var turn := not face and sz.z > sz.x * 1.15
+	var w := sz.z if turn else sz.x
+	var d := sz.x if turn else sz.z
+	var t := _wall_slot(w, d, landing, 0.015, jitter)
+	if t.origin.x < -50:
+		return null
+	var n := ItemModels.model_node(model, parts, scale, Color.WHITE, profile.wear)
+	if turn:
+		t.basis = t.basis * Basis(Vector3.UP, PI / 2)
+	n.transform = t
+	n.set_meta("deco", true)
+	add_child(n)
+	return n
+
+## A loot item lying on the floor near a wall (real model + physics, see WorldItem).
+func _loot_item(id: String, landing := -1) -> WorldItem:
+	_loot_i += 1
+	var key := "i%d:%d:%d" % [Game.epoch, f, _loot_i]
+	if Game.flags.get("taken", {}).has(key):
+		return null
+	var sz := ItemModels.size(id)
+	var foot := maxf(sz.x, sz.z)
+	var t := _wall_slot(foot, foot, landing, 0.03)
+	if t.origin.x < -50:
+		return null
+	var w := WorldItem.make(id, 1)
+	w.key = key
+	w.transform = Transform3D(Basis(Vector3.UP, rng.randf() * TAU), t.origin + Vector3(0, 0.005, 0))
+	add_child(w)
+	w.sleeping = true
+	return w
 
 static func _mesh(key: String) -> Mesh:
 	if _meshes.has(key):
 		return _meshes[key]
 	var m: Mesh
 	match key:
-		"bucket":
-			var c := CylinderMesh.new(); c.top_radius = 0.15; c.bottom_radius = 0.14; c.height = 0.3; c.radial_segments = 28
-			m = c
-		"lid":
-			var c2 := CylinderMesh.new(); c2.top_radius = 0.156; c2.bottom_radius = 0.156; c2.height = 0.025; c2.radial_segments = 28
-			m = c2
 		"butt":
 			var c3 := CylinderMesh.new(); c3.top_radius = 0.004; c3.bottom_radius = 0.004; c3.height = 0.03; c3.radial_segments = 5
 			m = c3
 		"paper":
 			var b := BoxMesh.new(); b.size = Vector3(0.08, 0.002, 0.1)
 			m = b
-		"bottle":
-			var c4 := CylinderMesh.new(); c4.top_radius = 0.035; c4.bottom_radius = 0.035; c4.height = 0.26; c4.radial_segments = 10
-			m = c4
-		"item":
-			var b2 := BoxMesh.new(); b2.size = Vector3(0.14, 0.06, 0.1)
-			m = b2
 		"note":
 			var b3 := BoxMesh.new(); b3.size = Vector3(0.15, 0.003, 0.2)
 			m = b3
 	_meshes[key] = m
 	return m
 
-func _bucket(pos: Vector3, stack: int, tipped := false) -> void:
-	if pos.x < -50:
+## A stack of paint cans against a wall.
+func _bucket(stack: int, tipped := false, landing := -1) -> void:
+	var t := _wall_slot(0.34, 0.34, landing, 0.02)
+	if t.origin.x < -50:
+		return
+	var pos := t.origin
+	if tipped:
+		_prop("paint_can_dented" if rng.randf() < 0.5 else "paint_can_open", pos + Vector3(0, 0.155, 0), Vector3(PI / 2, rng.randf() * TAU, 0))
 		return
 	for i in stack:
-		var top := i == stack - 1
 		var model := "paint_can"
-		var r := rng.randf()
-		if top and r < 0.25 + profile.wear * 0.15:
+		if i == stack - 1 and rng.randf() < 0.25 + profile.wear * 0.15:
 			model = "paint_can_open" if rng.randf() < 0.6 else "paint_can_dented"
-		var p := pos + Vector3(rng.randf_range(-0.02, 0.02), i * 0.302, rng.randf_range(-0.02, 0.02))
-		if tipped:
-			_prop("paint_can_dented" if rng.randf() < 0.5 else "paint_can_open", pos + Vector3(0, 0.155, 0), Vector3(PI / 2, rng.randf() * TAU, 0))
-			return
+		var p := pos + Vector3(rng.randf_range(-0.015, 0.015), i * 0.302, rng.randf_range(-0.015, 0.015))
 		_prop(model, p, Vector3(rng.randf_range(-0.03, 0.03) * profile.wear, rng.randf() * TAU, 0))
 
 func _scatter(key: String, mat: Material, count: int, area_min: Vector3, area_max: Vector3, y: float) -> void:
@@ -354,103 +442,126 @@ func _scatter(key: String, mat: Material, count: int, area_min: Vector3, area_ma
 	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mmi)
 
+## Tile / plasterboard sheets leaning on a wall.
+func _boards(landing := -1) -> void:
+	var t := _wall_slot(0.66, 0.3, landing, 0.0)
+	if t.origin.x < -50:
+		return
+	for i in rng.randi_range(2, 4):
+		var chipped := rng.randf() < 0.2 + profile.wear * 0.15
+		var bn := _prop("tile_board_chipped" if chipped else "tile_board", Vector3.ZERO)
+		# the sheet's back leans on the wall: stand it at the wall line, foot pulled out by the lean
+		var lean := 0.16 + 0.035 * i
+		var n := t.basis.z
+		bn.transform = Transform3D(t.basis * Basis(Vector3.RIGHT, lean), t.origin - n * 0.15 + n * (0.012 * i + 0.02))
+
+const CONTAINERS := {
+	"toolbox": ["ph:metal_toolbox", "ящик с инструментами", ["nails", "screwdriver", "duct_tape", "wire", "hammer", "pliers"]],
+	"crate": ["ph:plastic_crate_01", "пластиковый ящик", []],
+	"crate2": ["ph:plastic_crate_02", "пластиковый ящик", []],
+	"box": ["ph:cardboard_box_01", "коробка", []],
+	"cabinet": ["ph:medical_box", "аптечка на полу", ["bandage", "pills", "medkit"]],
+	"wood_crate": ["ph:wooden_crate_01", "деревянный ящик", ["plank", "nails"]],
+	"military": ["ph:old_military_crate", "армейский ящик", ["canned_beans", "battery", "condensed_milk"]],
+	"suitcase": ["ph:vintage_suitcase", "чемодан", ["notepad", "cigarettes", "thermos"]],
+	"trashbag": ["ph:trashbag", "мешок с мусором", ["empty_bottle", "rag", "croissant", "bread"]],
+}
+const CONTAINER_PARTS := {"military": ["old_military_crate_lid_a", "old_military_crate_loop_a", "old_military_crate_latch_a",
+	"old_military_crate_cloth_a", "old_military_crate_a"], "suitcase": ["vintage_suitcase_01_*"]}
+
+func _container(kind: String, zone: String) -> void:
+	var def: Array = CONTAINERS[kind]
+	var parts: Array = CONTAINER_PARTS.get(kind, [])
+	var sz := _model_size(def[0], parts)
+	var turn := sz.z > sz.x * 1.15
+	var t := _wall_slot(sz.z if turn else sz.x, sz.x if turn else sz.z, -1, 0.02, 0.2)
+	if t.origin.x < -50:
+		return
+	if turn:
+		t.basis = t.basis * Basis(Vector3.UP, PI / 2)
+	var lb := Props.LootBox.new()
+	lb.label = def[1]
+	lb.key = "c%d:%d:%d" % [Game.epoch, f, _loot_i]
+	_loot_i += 1
+	lb.opened = Game.flags.get("taken", {}).has(lb.key)
+	var own: Array = def[2]
+	for j in rng.randi_range(1, 3):
+		if rng.randf() < 0.85:
+			lb.loot.append(own[rng.randi() % own.size()] if not own.is_empty() and rng.randf() < 0.6 else Items.roll(zone, rng))
+	lb.add_child(ItemModels.model_node(def[0], parts, 1.0, Color.WHITE, profile.wear))
+	lb.add_box_shape(sz + Vector3(0.04, 0.04, 0.04), Vector3(0, sz.y * 0.5, 0))
+	lb.transform = t
+	add_child(lb)
+
 func _props() -> void:
 	var p := profile
-	var k := _kit
 	match p.story:
 		"painters":
 			for i in rng.randi_range(1, 3):
-				var s := _spot()
-				_bucket(s, rng.randi_range(1, 3))
-				if rng.randf() < 0.5:
-					_bucket(s + Vector3(-0.33, 0, 0.05), 1)
-			var sb := _spot()
-			if sb.x > -50:
-				var face := -PI / 2 if sb.x > 1.4 else PI / 2
-				for i in rng.randi_range(2, 4):
-					var chipped := rng.randf() < 0.2 + profile.wear * 0.15
-					var lean := Basis(Vector3.UP, face) * Basis(Vector3.RIGHT, -0.16 - 0.035 * i)
-					var bn := _prop("tile_board_chipped" if chipped else "tile_board", sb + Vector3(0, 0, 0.012 * i))
-					bn.basis = lean
-				if rng.randf() < 0.7:
-					for i in rng.randi_range(1, 3):
-						_prop("corner_strip", sb + Vector3(rng.randf_range(-0.6, 0.2), 0.0, rng.randf_range(-0.5, 0.2)), Vector3(0, rng.randf() * TAU, 0))
-				if rng.randf() < 0.5:
-					var sbk := _spot()
-					if sbk.x > -50:
-						_prop("bucket_blue_cracked" if profile.wear >= 2 else "bucket_blue", sbk, Vector3(0, rng.randf() * TAU, 0))
+				_bucket(rng.randi_range(1, 3))
+			_boards()
+			if rng.randf() < 0.7:
+				for i in rng.randi_range(1, 3):
+					var t := _wall_slot(0.25, 0.25, -1, 0.02)
+					if t.origin.x > -50:
+						_prop("corner_strip", t.origin, Vector3(0, rng.randf() * TAU, 0))
+			if rng.randf() < 0.5:
+				var t2 := _wall_slot(0.36, 0.36, -1, 0.02)
+				if t2.origin.x > -50:
+					_prop("bucket_blue_cracked" if profile.wear >= 2 else "bucket_blue", t2.origin, Vector3(0, rng.randf() * TAU, 0))
+			for m in ["ph:cement_bag", "ph:plastic_broom", "ph:dustpan", "ph:ladder_sectioned_01"]:
+				if rng.randf() < 0.3:
+					_deco(m)
 			_scatter("paper", Mats.get_mat("plastic"), rng.randi_range(2, 6), Vector3(0.3, 0, 5.0), Vector3(2.5, 0, 6.3), -D.HALF + 0.002)
 		"smokers":
-			var s2 := _spot()
-			_bucket(s2, 1, false)
+			_bucket(1)
 			_scatter("butt", Mats.get_mat("plastic"), rng.randi_range(10, 30), Vector3(0.3, 0, 5.0), Vector3(2.5, 0, 6.3), -D.HALF)
+			_deco("ph:can_rusted")
+			if rng.randf() < 0.6:
+				_deco("ph:plastic_monobloc_chair_01", 1, [], 1.0, 0.5, true)
 			for i in rng.randi_range(1, 3):
-				var bt := MeshInstance3D.new()
-				bt.mesh = _mesh("bottle")
-				bt.material_override = Mats.emissive(Color(0.05, 0.18, 0.08), 0.0)
-				bt.position = s2 + Vector3(rng.randf_range(-0.4, 0.4), 0.13, rng.randf_range(-0.3, 0.3))
-				add_child(bt)
+				_loot_item("empty_bottle", 1)
 		"chase":
 			for i in 2:
-				_bucket(_spot(), 1, true)
+				_bucket(1, true)
 			for i in 6:
 				var z := D.YL + 0.3 + i * 0.5
-				k.box("rust", Vector3(2.0 + rng.randf() * 0.4, -0.5 * (z - D.YL) + 0.001, z), Vector3(2.15 + rng.randf() * 0.4, -0.5 * (z - D.YL) + 0.004, z + 0.12))
+				_kit.box("rust", Vector3(2.0 + rng.randf() * 0.4, -0.5 * (z - D.YL) + 0.001, z), Vector3(2.15 + rng.randf() * 0.4, -0.5 * (z - D.YL) + 0.004, z + 0.12))
 		"camp":
 			pass
 		"clean":
 			if rng.randf() < 0.4:
-				var s3 := _spot()
-				_prop("carton", s3, Vector3(0, rng.randf_range(-0.4, 0.4), 0))
+				var t3 := _wall_slot(0.45, 0.4, -1, 0.02)
+				if t3.origin.x > -50:
+					_prop("carton", t3.origin, Vector3(0, rng.randf_range(-0.4, 0.4), 0))
 	# detail layer: dust/trash grows with wear
 	_scatter("paper", Mats.get_mat("plastic", p.wear), p.wear * 2, Vector3(0.2, 0, 0.2), Vector3(2.6, 0, 1.4), 0.002)
 	_scatter("butt", Mats.get_mat("plastic", p.wear), p.wear * 4, Vector3(0.2, 0, 0.2), Vector3(2.6, 0, 1.4), 0.0)
 	if "bucket_center" in p.anomalies:
-		_bucket(Vector3(1.4, -D.HALF, 5.65), 3)
+		_bucket_at(Vector3(1.4, -D.HALF, 5.65), 3)
 	if "jacket_on_rail" in p.anomalies:
 		_jacket_mesh(self)
-	# containers
-	var labels := {"toolbox": "ящик с инструментами", "backpack": "пластиковый ящик", "box": "коробка", "cabinet": "аптечка"}
+	# containers: what kind depends on depth
+	var kinds: Array = {"A": ["box", "crate", "trashbag", "toolbox"], "B": ["toolbox", "crate", "crate2", "box", "wood_crate", "trashbag"],
+		"C": ["wood_crate", "toolbox", "crate2", "cabinet", "trashbag"], "D": ["military", "suitcase", "wood_crate", "cabinet"],
+		"E": ["military", "suitcase", "cabinet"]}[p.zone]
 	for i in p.containers:
-		var s := _spot()
-		if s.x < -50:
-			break
-		var lb := Props.LootBox.new()
-		var kind: String = ["toolbox", "backpack", "box", "cabinet"][rng.randi() % 4]
-		lb.label = labels[kind]
-		for j in rng.randi_range(1, 3):
-			if rng.randf() < 0.85:
-				lb.loot.append(Items.roll(p.zone, rng))
-		var size: Vector3 = {"toolbox": Vector3(0.45, 0.22, 0.22), "backpack": Vector3(0.32, 0.42, 0.2),
-			"box": Vector3(0.4, 0.3, 0.3), "cabinet": Vector3(0.55, 0.8, 0.25)}[kind]
-		var model: String = {"toolbox": "metal_toolbox", "backpack": "plastic_crate_01", "box": "cardboard_box_01", "cabinet": "medical_box"}[kind]
-		_ph(model, Vector3(0, -size.y * 0.5, 0), 0.0, lb)
-		lb.add_box_shape(size + Vector3(0.05, 0.05, 0.05))
-		lb.position = s + Vector3(0, size.y * 0.5, 0)
-		lb.rotation.y = rng.randf_range(-0.4, 0.4)
-		add_child(lb)
+		_container(kinds[rng.randi() % kinds.size()], p.zone)
 	for i in p.floor_pickups:
-		var s := _spot()
-		if s.x < -50:
-			break
-		_pickup(Items.roll(p.zone, rng), s + Vector3(rng.randf_range(-0.1, 0.1), 0.03, 0))
+		_loot_item(Items.roll(p.zone, rng))
 	if p.note_id >= 0:
-		var s4 := _spot()
-		if s4.x > -50:
-			var pk := _pickup("note", s4 + Vector3(0, 0.002, 0))
+		var t4 := _wall_slot(0.2, 0.2, -1, 0.03)
+		if t4.origin.x > -50:
+			var pk := _pickup("note", t4.origin + Vector3(0, 0.002, 0))
 			pk.note_id = p.note_id
+
+func _bucket_at(pos: Vector3, stack: int) -> void:
+	for i in stack:
+		_prop("paint_can", pos + Vector3(0, i * 0.302, 0), Vector3(0, rng.randf() * TAU, 0))
 
 func _pickup(id: String, pos: Vector3) -> Props.Pickup:
 	var pk := Props.Pickup.new()
-	var mat: Material
-	var kind: String = Items.info(id).get("kind", "")
-	match kind:
-		"food": mat = Mats.emissive(Color(0.55, 0.12, 0.1), 0.0)
-		"drink": mat = Mats.get_mat("glass")
-		"light": mat = Mats.emissive(Color(0.6, 0.5, 0.1), 0.0)
-		"medical": mat = Mats.emissive(Color(0.8, 0.8, 0.8), 0.0)
-		_: mat = Mats.get_mat("cloth")
-	pk.setup(id, _mesh("note" if id == "note" else "item"), Mats.get_mat("plastic") if id == "note" else mat, Vector3(0.15, 0.06, 0.2))
+	pk.setup(id, _mesh("note"), Mats.get_mat("plastic"), Vector3(0.15, 0.06, 0.2))
 	pk.position = pos
 	add_child(pk)
 	return pk
@@ -479,6 +590,7 @@ func _landing_special() -> void:
 		add_child(jk)
 	match p.landing:
 		"leak":
+			_occupied.append(Rect2(1.1, 5.3, 1.2, 0.9))
 			var puddle := MeshInstance3D.new()
 			var cm := CylinderMesh.new(); cm.top_radius = 0.55; cm.bottom_radius = 0.55; cm.height = 0.004
 			puddle.mesh = cm
@@ -497,6 +609,7 @@ func _landing_special() -> void:
 			lk.position = mid + Vector3(0.3, 0, 0.1)
 			add_child(lk)
 		"rat_nest":
+			_occupied.append(Rect2(1.95, 5.95, 0.7, 0.45))
 			k.box("cloth", mid + Vector3(0.6, 0, 0.35), mid + Vector3(1.2, 0.12, 0.7))
 			k.box("cardboard", mid + Vector3(0.75, 0.12, 0.4), mid + Vector3(1.1, 0.2, 0.65))
 			for i in rng.randi_range(1, 3):
@@ -504,6 +617,10 @@ func _landing_special() -> void:
 				add_child(r)
 				r.setup(mid + Vector3(rng.randf_range(-0.8, 0.8), 0, rng.randf_range(-0.4, 0.4)), p.seed_value + i)
 		"camp":
+			_occupied.append(Rect2(0.15, 5.7, 0.95, 0.7))
+			_occupied.append(Rect2(1.6, 5.15, 0.8, 0.8))
+			_deco("ph:pot_enamel_01", 1)
+			_deco("ph:vintage_suitcase", 1, ["vintage_suitcase_02_*"])
 			k.box("cloth", mid + Vector3(-1.2, 0, 0.1), mid + Vector3(-0.35, 0.08, 0.7))
 			k.box("jacket", mid + Vector3(-1.15, 0.08, 0.15), mid + Vector3(-0.5, 0.14, 0.45))
 			k.cyl("black", mid + Vector3(0.6, 0.0, -0.1), mid + Vector3(0.6, 0.004, -0.1), 0.35, 16)
@@ -517,7 +634,12 @@ func _landing_special() -> void:
 			sp.position = mid + Vector3(-0.78, 0, 0.4)
 			add_child(sp)
 		"generator":
-			k.box("rust", Vector3(D.W - 0.35, -D.HALF, 6.0), Vector3(D.W, -D.HALF + 1.6, 6.35))
+			_occupied.append(Rect2(1.85, 5.8, 0.95, 0.62))
+			_occupied.append(Rect2(0.15, 5.7, 0.95, 0.7))
+			var gen := ItemModels.model_node("ph:portable_generator", [], 1.0, Color.WHITE, p.wear)
+			gen.position = Vector3(2.3, -D.HALF, 6.08)
+			gen.rotation.y = PI + rng.randf_range(-0.1, 0.1)
+			add_child(gen)
 			var hum := AudioStreamPlayer3D.new()
 			hum.stream = Audio.stream("lamp_hum_loop", true)
 			hum.bus = "SFX"
@@ -614,5 +736,6 @@ func _lamps() -> void:
 		l.position = pos[i]
 		add_child(l)
 		l.setup(p.seed_value + 100 + i, p.lamp_dead[i], p.lamp_faulty[i], red and i == 1)
+		l.floor_y = 0.0 if i == 0 else -D.HALF
 		l.stable = p.landing == "generator"
 		lamps.append(l)
