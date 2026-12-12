@@ -4,6 +4,8 @@ extends Monster
 ## strike - that is the moment to hit it. Every flicker of a lamp brings it closer.
 ## Zone C+ (depth >= 30), spawns during blackouts.
 
+const MODEL := preload("res://assets/models/creatures/flickerer.glb")
+
 func _init() -> void:
 	speed = 3.4
 	life = 100.0
@@ -12,6 +14,12 @@ func _init() -> void:
 	reach = 1.1
 	windup = 0.4
 	kill_reason = "Мерцатель. Он двигался, пока было темно."
+
+
+## Too tall (2.06 m) and too thin, grey skin, black eye sockets, dark clothes that vanish in the
+## dark; arms that hang too long (MakeHuman CC0 base, tools/blender/monsters.py).
+func _build_body() -> Node3D:
+	return _model_body(MODEL)
 
 func _lit() -> float:
 	var l := lighting.light_at(global_position + Vector3(0, 1.4, 0)) if lighting else 0.0

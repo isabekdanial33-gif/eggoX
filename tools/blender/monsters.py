@@ -87,6 +87,12 @@ def preview(name, rig, frames=None, cam_dist=3.2, height=1.0):
         sun.data.energy = 3.0
         sun.rotation_euler = (math.radians(50), 0, math.radians(30))
         scn.collection.objects.link(sun)
+        bpy.ops.mesh.primitive_plane_add(size=8, location=(0, 0, 0))
+        fl = bpy.context.active_object
+        fl.name = "pfloor"
+        fm = bpy.data.materials.new("pfloor")
+        fm.diffuse_color = (0.25, 0.25, 0.25, 1)
+        fl.data.materials.append(fm)
     scn.camera = cam
     cam.data.lens = 50
     scn.render.engine = "BLENDER_EEVEE"
@@ -200,6 +206,9 @@ def retint(obj, name, fn, seed=1, size=1024):
         for nd in ms.material.node_tree.nodes:
             if nd.type != "TEX_IMAGE" or nd.image is None:
                 continue
+            if "normal" in nd.image.name.lower() or "normal" in (nd.label or "").lower() or \
+                    any(l.to_node.type == "NORMAL_MAP" for l in nd.outputs["Color"].links):
+                continue                       # relief, not colour: leave it alone
             src = nd.image
             if src.name not in done:
                 px = _img_np(src)
@@ -526,15 +535,331 @@ def preview_action(name, rig, act_name, frames, views, cam_dist=2.6, height=0.35
     for tr in rig.animation_data.nla_tracks:
         tr.mute = False
 
+# ---------------------------------------------------------------- upright monsters: pose + clips
+def bend(pb, rx=0.0, ry=0.0, rz=0.0):
+    """Rotate a posed bone about its head by world-axis angles (X: + leans forward, Y: + rolls to its
+    left side down, Z: + turns left). Children follow."""
+    if not (rx or ry or rz):
+        return
+    r = Matrix.Rotation(rz, 4, "Z") @ Matrix.Rotation(ry, 4, "Y") @ Matrix.Rotation(rx, 4, "X")
+    m = pb.matrix.copy()
+    h = m.translation.copy()
+    pb.matrix = Matrix.Translation(h) @ r @ Matrix.Translation(-h) @ m
+    upd()
+
+def place_root_full(rig, offset, yaw=0.0, fall=0.0, side=0.0):
+    pb = rig.pose.bones["Root"]
+    rest = rig.data.bones["Root"].matrix_local
+    pb.matrix = (Matrix.Translation(Vector(offset)) @ Matrix.Rotation(yaw, 4, "Z") @ Matrix.Rotation(fall, 4, "X")
+                 @ Matrix.Rotation(side, 4, "Y") @ rest)
+    upd()
+
+class UprightPose:
+    """A person standing / walking. c keys (all optional, 0 = rest-like stance):
+    x y z yaw fall side | lean chest neck head head_yaw head_roll twist hip_roll |
+    foot_y_l foot_z_l foot_x_l foot_pitch_l (same _r) | arm_l arm_r (swing, rad) arm_out_l/_r elbow_l/_r
+    reach_l/_r (0..1 arms forward-up) | claw_l/_r"""
+
+    def __init__(self, rig, crouch=0.06, hunch=0.0, arm_hang=0.16, wide=0.0, body=None):
+        self.rig = rig
+        self.body = body
+        self.crouch = crouch
+        self.hunch = hunch
+        self.arm_hang = arm_hang
+        self.wide = wide
+        pb = rig.pose.bones
+        self.ankle = {s: rig.data.bones["foot_" + s].head_local.copy() for s in "lr"}
+
+    def pose(self, c):
+        rig = self.rig
+        pb = rig.pose.bones
+        g = lambda k, d=0.0: c.get(k, d)
+        place_root_full(rig, (g("x"), g("y"), g("z") - self.crouch), g("yaw"), g("fall"), g("side"))
+        lean = self.hunch + g("lean")
+        bend(pb["pelvis"], rx=lean * 0.25, ry=g("hip_roll"))
+        bend(pb["spine_01"], rx=lean * 0.25, rz=g("twist") * 0.3)
+        bend(pb["spine_02"], rx=lean * 0.25, rz=g("twist") * 0.3)
+        bend(pb["spine_03"], rx=lean * 0.25 + g("chest"), rz=g("twist") * 0.4, ry=-g("hip_roll") * 0.6)
+        bend(pb["neck_01"], rx=-lean * 0.45 + g("neck"))
+        bend(pb["head"], rx=-lean * 0.2 + g("head"), rz=g("head_yaw"), ry=g("head_roll"))
+        # legs: the ankles go where c says (relative to the rest stance, in the root's frame), knees forward
+        R = pb["Root"].matrix @ rig.data.bones["Root"].matrix_local.inverted()
+        for s, sx in (("l", 1.0), ("r", -1.0)):
+            a0 = self.ankle[s]
+            t = Vector((a0.x + sx * (self.wide + g("foot_x_" + s)), a0.y + g("foot_y_" + s), a0.z + g("foot_z_" + s)))
+            tw = R @ t
+            fwd = (R.to_3x3() @ Vector((0, -1, 0.15))).normalized()
+            two_bone(rig, "thigh_" + s, "calf_" + s, tw, pb["thigh_" + s].head + fwd)
+            fd = R.to_3x3() @ (Matrix.Rotation(g("foot_pitch_" + s), 3, "X") @ Vector((sx * 0.06, -0.9, -0.42)))
+            aim(pb["foot_" + s], fd)
+            aim(pb["ball_" + s], R.to_3x3() @ (Matrix.Rotation(g("foot_pitch_" + s) * 0.5, 3, "X") @ Vector((0, -1, 0.05))))
+        # arms: hanging (not the A-pose), swung, raised forward with reach
+        for s, sx in (("l", 1.0), ("r", -1.0)):
+            up = pb["upperarm_" + s]
+            reach = g("reach_" + s)
+            base = Vector((sx * (self.arm_hang + g("arm_out_" + s)), -0.05 - 0.9 * reach, -1.0 + 1.25 * reach))
+            aim(up, pb["spine_03"].matrix.to_3x3() @ (rig.data.bones["spine_03"].matrix_local.to_3x3().inverted() @ base))
+            bend(up, rx=-g("arm_" + s))
+            lo = pb["lowerarm_" + s]
+            elbow = 0.25 + g("elbow_" + s)
+            d = up.matrix.to_3x3().col[1].normalized()
+            side_ax = d.cross(Vector((sx, 0, 0))).normalized() if abs(d.x) < 0.95 else Vector((0, 1, 0))
+            aim(lo, Matrix.Rotation(-elbow, 3, Vector((1, 0, 0))) @ d)
+            aim(pb["hand_" + s], lo.matrix.to_3x3().col[1])
+            for f in ("index", "middle", "ring", "pinky", "thumb"):
+                curl = 0.2 + g("claw_" + s)
+                for i in (1, 2, 3):
+                    bn = "%s_0%d_%s" % (f, i, s)
+                    if bn in pb:
+                        pb[bn].rotation_quaternion = Quaternion(Vector((1, 0, 0)), curl * (0.5 if i == 1 else 1.0))
+        upd()
+        gr = g("ground")
+        if gr > 0.0 and self.body is not None:
+            # lying down: lift/lower the whole pose so the lowest point of the body touches the floor
+            low = lowest_z(self.body)
+            rp = pb["Root"]
+            rp.matrix = Matrix.Translation(Vector((0, 0, -low * gr))) @ rp.matrix
+            upd()
+
+def gait(P, frames_per_cycle, stride, lift, bob, arm, extra=None):
+    """In-place walk: stance foot slides back under the body, swing foot lifts and comes forward."""
+    def fn(t):
+        c = {}
+        for s, ph in (("l", 0.0), ("r", 0.5)):
+            u = (t + ph) % 1.0
+            if u < 0.55:
+                k = u / 0.55
+                c["foot_y_" + s] = -stride * 0.5 + stride * k
+                c["foot_z_" + s] = 0.0
+                c["foot_pitch_" + s] = 0.0
+            else:
+                k = (u - 0.55) / 0.45
+                e = 0.5 - 0.5 * math.cos(math.pi * k)
+                c["foot_y_" + s] = stride * 0.5 - stride * e
+                c["foot_z_" + s] = lift * math.sin(math.pi * k)
+                c["foot_pitch_" + s] = -0.35 * math.sin(math.pi * k)
+        w = 2 * math.pi * t
+        c["z"] = -bob * (0.5 + 0.5 * math.cos(2 * w))
+        c["hip_roll"] = 0.05 * math.sin(w)
+        c["twist"] = 0.08 * math.sin(w)
+        c["arm_l"] = -arm * math.sin(w)
+        c["arm_r"] = arm * math.sin(w)
+        c["x"] = 0.02 * math.sin(w)
+        if extra:
+            extra(c, t)
+        P.pose(c)
+    return fn
+
+def make_upright_clips(rig, P, spec):
+    bpy.context.view_layer.objects.active = rig
+    bpy.ops.object.mode_set(mode="POSE")
+    for name, frames, fn, loop in spec:
+        make_action(rig, name, frames, fn, loop=loop)
+    reset_pose(rig)
+    bpy.ops.object.mode_set(mode="OBJECT")
+
+def smooth01(x):
+    x = max(0.0, min(1.0, x))
+    return x * x * (3 - 2 * x)
+
 # ---------------------------------------------------------------- the painter
+def painter_skin(px, rng):
+    """Old skin; the whole head painted over with thick off-white paint (it has no eyes left to see with)."""
+    out = corpse_skin(px, rng, tint=(0.95, 0.9, 0.86), desat=0.45, dark=0.92, grime=0.25)
+    h, w = px.shape[:2]
+    v = np.linspace(0, 1, h, dtype=np.float32)[:, None]
+    u = np.linspace(0, 1, w, dtype=np.float32)[None, :]
+    head = ((u > 0.63) & (v > 0.15) & (v < 0.83)).astype(np.float32)
+    n = _blob_noise(h, w, 3.0, rng)
+    cover = np.clip((n - 0.18) * 4.0, 0, 1) * head
+    paint = np.array([0.86, 0.85, 0.8], dtype=np.float32) * (0.82 + 0.18 * _blob_noise(h, w, 1.2, rng))[..., None]
+    out[..., :3] = out[..., :3] * (1 - cover[..., None]) + paint * cover[..., None]
+    return out
+
+def paint_spatter(px, rng):
+    """Work clothes caked with old paint: drops, smears, a darker grime layer."""
+    out = px.copy()
+    h, w = px.shape[:2]
+    rgb = out[..., :3] * 0.8
+    dirt = _blob_noise(h, w, 8.0, rng)
+    rgb = rgb * (0.75 + 0.35 * dirt[..., None])
+    for col, sig, thr in (((0.86, 0.85, 0.8), 1.4, 0.74), ((0.85, 0.84, 0.78), 4.0, 0.8), ((0.33, 0.4, 0.24), 1.8, 0.83),
+                          ((0.62, 0.15, 0.1), 1.2, 0.88)):
+        n = _blob_noise(h, w, sig, rng)
+        m = np.clip((n - thr) * 18.0, 0, 1)[..., None]
+        rgb = rgb * (1 - m) + np.array(col, dtype=np.float32) * m
+    out[..., :3] = np.clip(rgb, 0, 1)
+    return out
+
+def white_eyes(px, rng):
+    out = px.copy()
+    out[..., :3] = np.array([0.84, 0.83, 0.78], dtype=np.float32)
+    return out
+
 def build_painter():
     clean()
-    bm = human({"gender": 1.0, "age": 0.85, "muscle": 0.3, "weight": 0.15, "height": 0.75, "proportions": 0.4,
+    bm = human({"gender": 1.0, "age": 0.85, "muscle": 0.3, "weight": 0.15, "height": 0.55, "proportions": 0.4,
                 "race": {"caucasian": 1.0, "african": 0.0, "asian": 0.0}},
-               {"measure-lowerarm-length-incr": 0.6, "measure-upperarm-length-incr": 0.4, "neck/neck-scale-vert-incr": 0.5})
-    dress(bm, "old_caucasian_male", ["male_worksuit01", "shoes02"])
-    rig = HumanService.add_builtin_rig(bm, "game_engine")
+               {"measure-lowerarm-length-incr": 0.6, "measure-upperarm-length-incr": 0.4, "measure-neck-height-incr": 0.5,
+                "l-cheek-volume-decr": 0.7, "r-cheek-volume-decr": 0.7})
+    rig = HumanService.add_builtin_rig(bm, "game_engine")      # rig first: clothes then get its weights
+    clothes = dress(bm, "old_caucasian_male", ["male_worksuit01", "shoes02"])
     finish_mesh(bm)
+    retint(bm, "painter", painter_skin, seed=3)
+    for o in bpy.context.scene.objects:
+        if o.type != "MESH" or o is bm:
+            continue
+        if "low-poly" in o.name or "eye" in o.name.lower():
+            retint(o, "painter_eye", white_eyes)
+        else:
+            retint(o, "painter_" + o.name.split(".")[-1], paint_spatter, seed=hash(o.name) % 1000)
+    # blind, old, hunched; listens with its head cocked; arms hang a little forward
+    P = UprightPose(rig, crouch=0.08, hunch=0.32, arm_hang=0.14, body=bm)
+    def idle(t):
+        w = 2 * math.pi * t
+        listen = smooth01((math.sin(w) + 0.2) * 2.0)
+        P.pose({"head_roll": 0.35 * listen, "head_yaw": 0.25 * math.sin(w * 0.5), "chest": 0.02 * math.sin(w * 3),
+                "arm_l": 0.05, "arm_r": 0.08, "claw_l": 0.3, "claw_r": 0.35, "z": -0.005 * math.sin(w * 3)})
+    def walk_extra(c, t):
+        c["head_roll"] = 0.2
+        c["head_yaw"] = 0.15 * math.sin(2 * math.pi * t * 0.5)
+    def run_extra(c, t):
+        c["lean"] = 0.25
+        c["reach_l"] = 0.25
+        c["reach_r"] = 0.25
+        c["claw_l"] = 0.6
+        c["claw_r"] = 0.6
+    def attack(t):
+        # 0.7 s wind-up (21 of 36 frames): both arms go up high, then hammer down
+        if t < 0.58:
+            k = smooth01(t / 0.58)
+            P.pose({"reach_l": 1.15 * k, "reach_r": 1.2 * k, "lean": -0.25 * k, "head": -0.2 * k, "elbow_l": 0.4 * k,
+                    "elbow_r": 0.4 * k, "claw_l": 0.7 * k, "claw_r": 0.7 * k, "foot_y_l": -0.18 * k, "z": 0.02 * k})
+        elif t < 0.7:
+            k = smooth01((t - 0.58) / 0.12)
+            P.pose({"reach_l": 1.15 - 1.0 * k, "reach_r": 1.2 - 1.05 * k, "lean": -0.25 + 0.75 * k, "head": -0.2 + 0.3 * k,
+                    "elbow_l": 0.4 - 0.3 * k, "elbow_r": 0.4 - 0.3 * k, "claw_l": 0.7, "claw_r": 0.7, "foot_y_l": -0.18 - 0.1 * k,
+                    "z": 0.02 - 0.1 * k})
+        else:
+            k = smooth01((t - 0.7) / 0.3)
+            P.pose({"reach_l": 0.15 * (1 - k), "reach_r": 0.15 * (1 - k), "lean": 0.5 * (1 - k), "head": 0.1 * (1 - k),
+                    "claw_l": 0.7 * (1 - k), "claw_r": 0.7 * (1 - k), "foot_y_l": -0.28 * (1 - k), "z": -0.08 * (1 - k)})
+    def hurt(t):
+        e = math.sin(math.pi * t)
+        P.pose({"lean": -0.35 * e, "head": -0.4 * e, "head_roll": -0.3 * e, "reach_l": 0.3 * e, "reach_r": 0.2 * e,
+                "elbow_l": 0.8 * e, "elbow_r": 0.7 * e, "foot_y_r": 0.15 * e, "claw_l": 0.8 * e, "claw_r": 0.8 * e})
+    def death(t):
+        k1 = smooth01(t / 0.35)              # knees give way
+        k2 = smooth01((t - 0.25) / 0.6)      # falls forward on its face
+        P.pose({"z": -0.25 * k1 * (1 - k2), "fall": 1.52 * k2, "ground": k2, "lean": 0.3 * k1 * (1 - k2) - 0.32 * k2,
+                "head": 0.2 * k1 * (1 - k2) - 0.15 * k2,
+                "head_roll": 0.5 * k2, "reach_l": 0.05 * k2, "reach_r": 0.0, "arm_out_l": 0.35 * k2, "arm_out_r": 0.2 * k2,
+                "elbow_l": 0.5 * k2, "elbow_r": 0.2 * k2, "foot_y_l": 0.15 * k1, "claw_l": 0.8 * k2, "claw_r": 0.6 * k2})
+    make_upright_clips(rig, P, [
+        ("idle", 90, idle, True),
+        ("walk", 36, gait(P, 36, 0.42, 0.07, 0.02, 0.18, walk_extra), True),
+        ("run", 22, gait(P, 22, 0.7, 0.13, 0.04, 0.3, run_extra), True),
+        ("attack", 36, attack, False),
+        ("hurt", 14, hurt, False),
+        ("death", 50, death, False),
+    ])
+    return bm, rig
+
+# ---------------------------------------------------------------- the flickerer
+def grey_skin(px, rng):
+    return corpse_skin(px, rng, tint=(0.8, 0.82, 0.84), desat=0.9, dark=0.62, grime=0.2)
+
+def black_eyes(px, rng):
+    out = px.copy()
+    out[..., :3] = np.array([0.015, 0.012, 0.012], dtype=np.float32)
+    return out
+
+def dull_cloth(px, rng):
+    out = px.copy()
+    h, w = px.shape[:2]
+    lum = (px[..., :3] * np.array([0.3, 0.59, 0.11], dtype=np.float32)).sum(-1, keepdims=True)
+    rgb = (px[..., :3] * 0.4 + lum * 0.6) * 0.55
+    dirt = _blob_noise(h, w, 7.0, rng)[..., None]
+    out[..., :3] = np.clip(rgb * (0.7 + 0.45 * dirt), 0, 1)
+    return out
+
+def build_flickerer():
+    clean()
+    t = {"measure-lowerarm-length-incr": 1.0, "measure-upperarm-length-incr": 1.0, "measure-neck-height-incr": 1.0,
+         "measure-neck-circ-decr": 0.8, "upperlegs-height-incr": 0.35, "lowerlegs-height-incr": 0.35, "measure-waist-circ-decr": 0.5, "stomach-pregnant-decr": 1.0,
+         "head-scale-vert-incr": 0.3, "head-fat-decr": 1.0, "l-cheek-volume-decr": 1.0, "r-cheek-volume-decr": 1.0,
+         "measure-shoulder-dist-decr": 0.4}
+    for side in "lr":
+        for part in ("lowerarm", "upperarm", "lowerleg", "upperleg"):
+            t["%s-%s-fat-decr" % (side, part)] = 1.0
+    bm = human({"gender": 0.9, "age": 0.5, "muscle": 0.1, "weight": 0.0, "height": 0.72, "proportions": 0.1,
+                "race": {"caucasian": 1.0, "african": 0.0, "asian": 0.0}}, t)
+    rig = HumanService.add_builtin_rig(bm, "game_engine")
+    dress(bm, "middleage_caucasian_male", ["male_casualsuit04", "shoes03"])
+    finish_mesh(bm)
+    retint(bm, "flickerer", grey_skin, seed=11)
+    for o in bpy.context.scene.objects:
+        if o.type != "MESH" or o is bm:
+            continue
+        if "low-poly" in o.name or "eye" in o.name.lower():
+            retint(o, "flickerer_eye", black_eyes)
+        else:
+            retint(o, "flickerer_" + o.name.split(".")[-1], dull_cloth, seed=5)
+    # stands too straight, head a little to one side, arms hanging long; moves in jerks
+    P = UprightPose(rig, crouch=0.03, hunch=0.05, arm_hang=0.1, body=bm)
+    def jerk(x, steps=6):
+        return math.floor(x * steps) / steps + (x * steps % 1.0) ** 6 / steps
+    def idle(t):
+        w = 2 * math.pi * t
+        P.pose({"head_roll": 0.32 + 0.04 * math.sin(w * 7) * (1 if (t * 3) % 1 > 0.8 else 0),
+                "head_yaw": 0.1 * math.sin(w), "arm_l": 0.02, "arm_r": -0.03, "claw_l": 0.5, "claw_r": 0.4})
+    def walk_extra(c, t):
+        c["head_roll"] = 0.3
+        c["lean"] = 0.08
+    def run_extra(c, t):
+        c["lean"] = 0.45
+        c["head"] = -0.25
+        c["reach_l"] = 0.45
+        c["reach_r"] = 0.45
+        c["arm_l"] = 0.0
+        c["arm_r"] = 0.0
+        c["claw_l"] = 0.8
+        c["claw_r"] = 0.8
+    def attack(t):
+        # 0.4 s wind-up (12 of 27 frames): arms spread, then both claw forward at once
+        if t < 0.44:
+            k = smooth01(t / 0.44)
+            P.pose({"reach_l": 0.6 * k, "reach_r": 0.6 * k, "arm_out_l": 0.6 * k, "arm_out_r": 0.6 * k, "lean": -0.1 * k,
+                    "head": -0.25 * k, "claw_l": 0.9 * k, "claw_r": 0.9 * k, "foot_y_r": 0.15 * k})
+        elif t < 0.56:
+            k = smooth01((t - 0.44) / 0.12)
+            P.pose({"reach_l": 0.6 + 0.4 * k, "reach_r": 0.6 + 0.4 * k, "arm_out_l": 0.6 - 0.75 * k, "arm_out_r": 0.6 - 0.75 * k,
+                    "lean": -0.1 + 0.55 * k, "head": -0.25 + 0.1 * k, "claw_l": 0.9, "claw_r": 0.9, "foot_y_r": 0.15,
+                    "foot_y_l": -0.3 * k, "y": -0.15 * k})
+        else:
+            k = smooth01((t - 0.56) / 0.44)
+            P.pose({"reach_l": 1.0 * (1 - k), "reach_r": 1.0 * (1 - k), "arm_out_l": -0.15 * (1 - k), "arm_out_r": -0.15 * (1 - k),
+                    "lean": 0.45 * (1 - k), "head": -0.15 * (1 - k), "claw_l": 0.9 * (1 - k), "claw_r": 0.9 * (1 - k),
+                    "foot_y_l": -0.3 * (1 - k), "foot_y_r": 0.15 * (1 - k), "y": -0.15 * (1 - k)})
+    def hurt(t):
+        e = math.sin(math.pi * t)
+        P.pose({"lean": -0.25 * e, "head": -0.5 * e, "head_roll": 0.32 - 0.6 * e, "twist": 0.3 * e, "foot_y_l": 0.18 * e,
+                "elbow_l": 0.6 * e, "elbow_r": 0.6 * e})
+    def death(t):
+        k1 = smooth01(t / 0.3)
+        k2 = smooth01((t - 0.2) / 0.55)
+        P.pose({"z": -0.2 * k1 * (1 - k2), "fall": -1.52 * k2, "ground": k2, "lean": -0.2 * k1 * (1 - k2) - 0.05 * k2,
+                "head": 0.15 * k2, "head_roll": 0.32 + 0.4 * k2,
+                "reach_l": 0.08 * k2, "reach_r": 0.12 * k2, "arm_out_l": 0.75 * k2, "arm_out_r": 0.45 * k2, "foot_y_l": -0.2 * k1,
+                "claw_l": 0.9 * k2, "claw_r": 0.9 * k2})
+    make_upright_clips(rig, P, [
+        ("idle", 90, idle, True),
+        ("walk", 26, gait(P, 26, 0.62, 0.09, 0.02, 0.1, walk_extra), True),
+        ("run", 16, gait(P, 16, 1.0, 0.16, 0.05, 0.0, run_extra), True),
+        ("attack", 27, attack, False),
+        ("hurt", 12, hurt, False),
+        ("death", 40, death, False),
+    ])
     return bm, rig
 
 # ---------------------------------------------------------------- the crawler
@@ -565,19 +890,23 @@ def build_crawler():
     animate_crawler(bm, rig)
     return bm, rig
 
-BUILDERS = {"painter": build_painter, "crawler": build_crawler}
+BUILDERS = {"painter": build_painter, "crawler": build_crawler, "flickerer": build_flickerer}
 
 for name in (BUILDERS.keys() if WHICH == "all" else [WHICH]):
     bm, rig = BUILDERS[name]()
     print("RIG", rig.name if rig else None, "bones", len(rig.data.bones) if rig else 0)
-    print("BONES", [b.name for b in rig.data.bones][:80])
-    print("OBJECTS", [(o.name, o.type, len(o.data.vertices) if o.type == "MESH" else 0) for o in bpy.context.scene.objects])
+    print("OBJECTS", [(o.name, o.type, len(o.data.vertices) if o.type == "MESH" else 0, o.parent.name if o.parent else "-",
+                       [m.type for m in o.modifiers] if o.type == "MESH" else []) for o in bpy.context.scene.objects])
+    print("HEIGHT %s %.2f m (rest mesh top)" % (name, max((bm.matrix_world @ v.co).z for v in bm.data.vertices)))
     if name == "crawler":
         preview_action(name, rig, "idle", [1], ["front", "side", "q"], 2.4, 0.35)
         preview_action(name, rig, "walk", [1, 7, 13, 19], ["side"], 2.4, 0.35)
         preview_action(name, rig, "attack", [13, 16], ["side"], 2.4, 0.4)
         preview_action(name, rig, "death", [45], ["q"], 2.4, 0.3)
-        if "--export" in sys.argv:
-            export(name, rig)
     else:
-        preview(name, rig, [(1, "front"), (1, "side")], 3.4, 0.95)
+        preview_action(name, rig, "idle", [1], ["front", "q"], 4.6, 1.05)
+        preview_action(name, rig, "walk", [1, 9], ["side"], 4.6, 1.05)
+        preview_action(name, rig, "attack", [12, 22, 24] if name == "painter" else [10, 15], ["side"], 4.6, 1.05)
+        preview_action(name, rig, "death", [50 if name == "painter" else 40], ["q"], 4.2, 0.5)
+    if "--export" in sys.argv:
+        export(name, rig)

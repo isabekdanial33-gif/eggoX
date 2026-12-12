@@ -23,13 +23,7 @@ var _pitch := 0.0
 ## A starved, grey, hairless man on his knees and long arms (MakeHuman CC0 base, posed and animated in
 ## tools/blender/monsters.py): idle / walk / run / attack / hurt / death.
 func _build_body() -> Node3D:
-	var root := Node3D.new()
-	var m: Node3D = MODEL.instantiate()
-	m.rotation.y = PI            # the model looks along +Z; monsters face -Z
-	root.add_child(m)
-	for mi in m.find_children("*", "MeshInstance3D", true, false):
-		(mi as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-	return root
+	return _model_body(MODEL)
 
 ## Lies along the steps: the body tilts with the flight so the hands are on a step, not inside it.
 func _animate(delta: float) -> void:

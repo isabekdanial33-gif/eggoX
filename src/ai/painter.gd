@@ -7,6 +7,8 @@ extends Monster
 var target := 0.0
 var _heard_t := 0.0
 
+const MODEL := preload("res://assets/models/creatures/painter.glb")
+
 func _init() -> void:
 	speed = 2.1
 	life = 140.0
@@ -16,6 +18,12 @@ func _init() -> void:
 	windup = 0.7
 	attack_cd = 1.8
 	kill_reason = "Маляр. Ты шумел."
+
+
+## An old man in a work suit caked with paint; his whole head painted over white, eyes too.
+## Hunched, listens with the head cocked (MakeHuman CC0 base, tools/blender/monsters.py).
+func _build_body() -> Node3D:
+	return _model_body(MODEL)
 
 func _ready() -> void:
 	super._ready()

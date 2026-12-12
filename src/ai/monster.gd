@@ -52,6 +52,16 @@ func _build_body() -> Node3D:
 	root.add_child(mi)
 	return root
 
+## A rigged, animated model (tools/blender/monsters.py). The models look along +Z; monsters face -Z.
+func _model_body(scene: PackedScene) -> Node3D:
+	var root := Node3D.new()
+	var m: Node3D = scene.instantiate()
+	m.rotation.y = PI
+	root.add_child(m)
+	for mi in m.find_children("*", "MeshInstance3D", true, false):
+		(mi as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	return root
+
 func play_anim(n: String, blend := 0.2) -> void:
 	if _anim and _anim.has_animation(n) and _anim.current_animation != n:
 		_anim.play(n, blend)
