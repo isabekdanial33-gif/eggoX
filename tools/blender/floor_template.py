@@ -166,6 +166,8 @@ def part(name):
     if name not in PARTS: PARTS[name] = [bmesh.new(), []]
     return PARTS[name]
 
+GRAIN = {}   # part name -> wood grain direction (game coords); its main UV runs along it instead of a cube projection
+
 def _commit(name, mat, t, smooth=False):
     """append temp bmesh t (all faces get material `mat`) to part `name`"""
     p = part(name)
@@ -419,6 +421,7 @@ def storey():
         bmesh.ops.create_cube(t, size=1.0, matrix=Matrix.Translation((a + b) / 2) @ basis.to_4x4() @ Matrix.Diagonal((0.045, 0.07, (a - b).length, 1)))
         _bevel(t, 0.012, 3)
         _commit(f"W_rail_{i}", "wood", t)
+        GRAIN[f"W_rail_{i}"] = zax.copy()
     # ---------- steel railing (handrail + 4 bars + posts with flanges)
     xa, xb = XB1 - 0.04, XA0 + 0.04
     nose = lambda z: -0.5 * (z - YL)                 # pitch line of flight A
@@ -483,6 +486,21 @@ def lightmap_uv(objs):
         bpy.ops.uv.pack_islands(margin=0.004)
         bpy.ops.object.mode_set(mode="OBJECT")
         ob.data.uv_layers["uv_main"].active_render = True
+        if ob.name in GRAIN:
+            g = GRAIN[ob.name]
+            along_uv(ob, Vector((g.x, -g.z, g.y)))   # game -> Blender axes
+
+def along_uv(ob, d):
+    """U along the grain direction d, V around the profile: the wood texture's fibres follow the rail
+    (a cube projection switches axis on every bevel facet and paints chevrons)"""
+    me = ob.data; uv = me.uv_layers["uv_main"].data; d = d.normalized()
+    for poly in me.polygons:
+        t = poly.normal.cross(d)
+        if t.length < 1e-4: t = Vector((0, 0, 1)).cross(d) if abs(d.z) < 0.9 else Vector((1, 0, 0)).cross(d)
+        t.normalize()
+        for li in poly.loop_indices:
+            co = me.vertices[me.loops[li].vertex_index].co
+            uv[li].uv = (co.dot(d), co.dot(t))
 
 def export(objs, path):
     bpy.ops.object.select_all(action="DESELECT")
@@ -503,6 +521,7 @@ export(storey_objs, os.path.join(models, "floor_template.glb"))
 # ---- wall rail: rounded 45x70 profile, 1 m long along -Z, centred
 c2 = bpy.data.collections.new("WallRail"); scn.collection.children.link(c2)
 box("S_wall_rail", "wood", -0.0225, -0.035, -0.5, 0.0225, 0.035, 0.5, bev=0.012, seg=3)
+GRAIN["S_wall_rail"] = Vector((0, 0, 1))
 rail_objs = finish(c2); lightmap_uv(rail_objs); export(rail_objs, os.path.join(models, "wall_rail.glb"))
 
 # ---- door leaf: origin at hinge, leaf along +X, thickness centred on z=0

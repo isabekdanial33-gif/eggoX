@@ -100,7 +100,7 @@ func _make_environment() -> void:
 	# eyes adapt to the dark: dim stairwells become readable, a lamp next to you does not blow out
 	var ca := CameraAttributesPractical.new()
 	ca.auto_exposure_enabled = RenderingServer.get_current_rendering_method() != "gl_compatibility"
-	ca.auto_exposure_scale = 0.25
+	ca.auto_exposure_scale = 0.13   # matched to the Cycles reference: the game was 2.3-2.7x brighter (tools/compare)
 	ca.auto_exposure_speed = 0.6
 	ca.auto_exposure_min_sensitivity = 60.0
 	ca.auto_exposure_max_sensitivity = 1100.0

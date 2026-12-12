@@ -33,6 +33,16 @@ def cyl_t(r0, r1, y0, y1, seg=40, caps=True, uv=False):
                           depth=y1 - y0, matrix=M, calc_uvs=uv)
     return t
 
+def wrap_uv(t, y0, y1):
+    """cylindrical label UVs: u = angle around Y, v = height (0 bottom .. 1 top); faces across the seam get u+1"""
+    uvl = t.loops.layers.uv.verify()
+    for f in t.faces:
+        us = [(-math.atan2(l.vert.co.z, l.vert.co.x) / (2 * math.pi)) % 1.0 for l in f.loops]
+        if max(us) - min(us) > 0.5: us = [u + 1.0 if u < 0.5 else u for u in us]
+        for l, u in zip(f.loops, us):
+            l[uvl].uv = (u, (l.vert.co.y - y0) / (y1 - y0))
+    return t
+
 def tube_t(r_out, r_in, y0, y1, seg=40):
     """open-ended thick-walled cylinder (can/bucket wall), outer + inner + rim"""
     t = bmesh.new()
@@ -77,7 +87,7 @@ R, H = 0.15, 0.30
 # ---- paint can 10 L: closed, intact
 def can(closed=True, battered=0.0, seed=0):
     p = Part()
-    w = cyl_t(R, R, 0.012, H - 0.012, 48, caps=False, uv=True)
+    w = wrap_uv(cyl_t(R, R, 0.012, H - 0.012, 48, caps=False, uv=True), 0.012, H - 0.012)
     if battered: dent(w, battered, seed)
     p.add(w, "label", True)
     p.add(cyl_t(R + 0.004, R + 0.004, 0.0, 0.014, 48), "lid", True)                 # bottom chime
@@ -86,7 +96,9 @@ def can(closed=True, battered=0.0, seed=0):
         p.add(cyl_t(R - 0.003, R - 0.003, H - 0.012, H - 0.004, 48), "lid", True)
         p.add(cyl_t(0.03, 0.03, H - 0.004, H + 0.002, 16), "lid", True)            # pour cap
     else:
-        p.add(tube_t(R - 0.001, R - 0.006, 0.01, H - 0.012, 48), "barrel_in", True)  # blue inside
+        inner = tube_t(R - 0.001, R - 0.006, 0.01, H - 0.012, 48)
+        if battered: dent(inner, battered, seed)    # same dents as the wall, so the inside never pokes through
+        p.add(inner, "barrel_in", True)  # blue inside
         p.add(cyl_t(R - 0.006, R - 0.006, 0.01, 0.016, 48), "barrel_in", True)
         dry = cyl_t(R - 0.007, R - 0.007, 0.016, 0.02 + rng.uniform(0, 0.03), 48)
         p.add(dry, "barrel_in", True)

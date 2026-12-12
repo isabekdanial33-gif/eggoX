@@ -20,6 +20,7 @@ func _ready() -> void:
 	if args.size() > 0:
 		out = args[0]
 	DirAccess.make_dir_recursive_absolute(out)
+	get_window().unfocusable = true          # не забирать фокус и мышь у человека за компьютером
 	get_window().size = Vector2i(1280, 720)
 	Game.new_game(777)
 	Game.flags["intro_done"] = true
@@ -52,7 +53,9 @@ func _ready() -> void:
 		p.global_position = pos - Vector3(0, 1.6, 0)
 		cam.global_transform = Transform3D(Basis.looking_at(fwd, up), pos)
 		cam.make_current()
-		await _frames(150)
+		for _i in 5:
+			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+			await _frames(30)
 		await RenderingServer.frame_post_draw
 		var img := get_viewport().get_texture().get_image()
 		img.flip_x()

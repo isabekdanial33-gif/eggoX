@@ -455,18 +455,16 @@ func _pickup(id: String, pos: Vector3) -> Props.Pickup:
 	add_child(pk)
 	return pk
 
-func _jacket_mesh(parent: Node3D) -> MeshInstance3D:
-	var kj := Kit.new()
-	var x := (D.XB1 + D.XA0) * 0.5
-	var zz := D.YL - 0.12
-	kj.box("jacket", Vector3(x - 0.28, D.RAIL_H - 0.55, zz - 0.07), Vector3(x + 0.28, D.RAIL_H + 0.02, zz - 0.02))
-	kj.box("jacket", Vector3(x - 0.28, D.RAIL_H - 0.45, zz + 0.02), Vector3(x + 0.28, D.RAIL_H + 0.02, zz + 0.07))
-	kj.box("jacket", Vector3(x - 0.28, D.RAIL_H + 0.0, zz - 0.07), Vector3(x + 0.28, D.RAIL_H + 0.05, zz + 0.07))
-	kj.box("jacket", Vector3(x - 0.42, D.RAIL_H - 0.6, zz - 0.06), Vector3(x - 0.28, D.RAIL_H - 0.02, zz - 0.0))
-	var mi := MeshInstance3D.new()
-	mi.mesh = kj.build({"jacket": Mats.get_mat("jacket")})
-	parent.add_child(mi)
-	return mi
+func _jacket_mesh(parent: Node3D) -> Node3D:
+	# a puffer jacket thrown over the landing handrail (cloth sim, tools/blender/jacket.py); origin = rail axis
+	if not _props_cache.has("jacket_rail"):
+		_props_cache["jacket_rail"] = load(PROP_DIR + "jacket_rail.glb")
+	var n: Node3D = (_props_cache["jacket_rail"] as PackedScene).instantiate()
+	for mi in n.find_children("*", "MeshInstance3D", true, false):
+		(mi as MeshInstance3D).material_override = Mats.get_mat("jacket")
+	n.position = Vector3((D.XB1 + D.XA0) * 0.5, D.RAIL_H, D.YL - 0.12)
+	parent.add_child(n)
+	return n
 
 func _landing_special() -> void:
 	var p := profile
