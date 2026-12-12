@@ -26,6 +26,7 @@ var _note_text: Label
 var _death_text: Label
 var _end_text: Label
 var hurt_rect: ColorRect
+var build_hint: Label
 var _hurt := 0.0
 var _sub_t := 0.0
 var _msg_t := 0.0
@@ -83,6 +84,9 @@ func _ready() -> void:
 	message = _label(20, Control.PRESET_CENTER_TOP, Vector2(-400, 40), Vector2(800, 60))
 	subtitle = _label(22, Control.PRESET_CENTER_BOTTOM, Vector2(-500, -120), Vector2(1000, 80))
 	subtitle.add_theme_color_override("font_color", Color(1, 0.97, 0.88))
+	build_hint = _label(16, Control.PRESET_CENTER_BOTTOM, Vector2(-500, -205), Vector2(1000, 80))
+	build_hint.add_theme_color_override("font_color", Color(0.86, 0.88, 0.8))
+	build_hint.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 	debug = _label(14, Control.PRESET_TOP_LEFT, Vector2(12, 12), Vector2(900, 300))
 	debug.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	debug.visible = false
@@ -212,6 +216,9 @@ func _process(delta: float) -> void:
 	if _hurt > 0.0:
 		_hurt = maxf(0.0, _hurt - delta * 1.4)
 		(hurt_rect.material as ShaderMaterial).set_shader_parameter("strength", _hurt * 1.6)
+
+func set_build_hint(t: String) -> void:
+	build_hint.text = t
 
 func flash_hurt(amount: float) -> void:
 	_hurt = clampf(maxf(_hurt, amount), 0.0, 1.0)

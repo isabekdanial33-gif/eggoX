@@ -10,6 +10,7 @@ var player: Player
 var hud: HUD
 var monsters: Node3D
 var items: ItemWorld
+var builds: BuildWorld
 var _debug_on := false
 var _last_floor := 999
 var _rumble_t := 30.0
@@ -30,6 +31,10 @@ func _ready() -> void:
 	items.name = "Items"
 	items.streamer = streamer
 	add_child(items)
+	builds = BuildWorld.new()
+	builds.name = "Builds"
+	builds.streamer = streamer
+	add_child(builds)
 	player = Player.new()
 	player.name = "Player"
 	add_child(player)

@@ -34,6 +34,7 @@ var _shake := 0.0
 var _flame_t := 0.0
 var surface_provider: Callable
 var hands: Hands
+var build: BuildMode
 var _hit_shake := 0.0
 var _spot_energy := 2.4
 var _knock := Vector3.ZERO
@@ -89,6 +90,11 @@ func _ready() -> void:
 	hands.player = self
 	hands.camera = camera
 	camera.add_child(hands)
+	build = BuildMode.new()
+	build.name = "Build"
+	build.player = self
+	build.camera = camera
+	add_child(build)
 	Game.register_player(self)
 	Settings.changed.connect(func(): camera.fov = Settings.fov)
 
@@ -102,6 +108,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		look_pitch = clampf(look_pitch - dy, deg_to_rad(-85), deg_to_rad(85))
 		head.rotation.x = look_pitch
 		hands.add_sway(m.relative)
+	elif Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and build.handle_input(event):
+		pass
 	elif Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and hands.handle_input(event):
 		pass
 	elif event.is_action_pressed("interact"):

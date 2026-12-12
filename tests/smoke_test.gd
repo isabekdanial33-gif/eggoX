@@ -140,6 +140,50 @@ func _ready() -> void:
 		check(not mm.dead and mm.hp < 200.0, "%s takes a hit and keeps standing" % mm.get_class())
 		mm.queue_free()
 	await frames(3)
+	# building: a barricade across flight A, made of boards; a crawler below has to break it
+	var bw: BuildWorld = root.get("builds")
+	Game.inventory.add("hammer")
+	Game.inventory.add("plank", 6)
+	Game.inventory.add("nails", 12)
+	player.global_position = Vector3(2.2, 0.1, 0.9)
+	player.rotation.y = PI
+	player.look_pitch = deg_to_rad(-35)
+	player.head.rotation.x = player.look_pitch
+	await frames(5)
+	player.build.enter()
+	await frames(5)
+	check(player.build._valid, "a barricade fits on flight A (%s)" % player.build._why)
+	var planks0 := Game.inventory.count("plank")
+	player.build.try_place()
+	await get_tree().create_timer(1.2).timeout
+	player.build.leave()
+	var built := get_tree().get_nodes_in_group("built")
+	check(built.size() == 1, "the barricade stands (%d)" % built.size())
+	check(Game.inventory.count("plank") == planks0 - 3, "it used three planks")
+	if built.size() == 1:
+		var bar: BuiltPiece = built[0]
+		check(bar.on_path and bar.blocks(), "the barricade blocks the stair path (s=%.2f)" % bar.path_s)
+		check(Game.flags.get("built", {}).size() == 1, "the barricade is kept for the save")
+		var cr2 := Crawler.new()
+		cr2.player = player
+		cr2.lighting = root.lighting
+		cr2.s = bar.path_s + 2.5
+		root.monsters.add_child(cr2)
+		cr2.global_position = StairPath.point(cr2.s)
+		Game.inventory.light_on = false
+		player.global_position = StairPath.point(bar.path_s - 1.2) + Vector3(0, 0.1, 0)
+		var hp_bar := bar.hp
+		await get_tree().create_timer(4.0).timeout
+		check(cr2.s > bar.path_s + 0.3, "the crawler stops at the barricade (s %.2f vs %.2f)" % [cr2.s, bar.path_s])
+		check(is_instance_valid(bar) and bar.hp < hp_bar, "it is breaking the barricade (hp %.0f)" % (bar.hp if is_instance_valid(bar) else -1.0))
+		check(Game.stats.health >= 99.0, "the player behind the boards is not hurt")
+		cr2.queue_free()
+		if is_instance_valid(bar):
+			player.crouching = true
+			bar.interact(player)
+			player.crouching = false
+		await frames(3)
+		check(get_tree().get_nodes_in_group("built").is_empty() and (Game.flags["built"] as Dictionary).values().all(func(a): return (a as Array).is_empty()), "crouch + E takes it apart")
 	# stair path round trip
 	var s := StairPath.project(player.global_position)
 	check(StairPath.point(s).distance_to(player.global_position) < 2.5, "stair path projection")

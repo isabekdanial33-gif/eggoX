@@ -25,6 +25,7 @@ var _cd := 0.0
 var _growl_t := 3.0
 var _push := 0.0
 var _move := 0.0             # how far it moved this frame (animation speed)
+var _blocker: BuiltPiece     # a barricade / wall / door in its way
 
 func _ready() -> void:
 	add_to_group("monster")
@@ -91,17 +92,26 @@ func _player_dist() -> float:
 
 func _attack(delta: float) -> void:
 	var d := _player_dist()
+	var ps := StairPath.project(player.global_position)
+	var wall := _blocker_towards(s, ps)
+	if wall:
+		d = 99.0                                 # you are behind boards: it can only hit them
+	if _blocker != null and (not is_instance_valid(_blocker) or not _blocker.blocks()):
+		_blocker = null
 	if _windup_t >= 0.0:
 		_windup_t += delta
 		if _windup_t >= windup:
 			_windup_t = -1.0
 			_cd = attack_cd
-			if d < reach + 0.6 and player.has_method("hurt"):
+			if wall and absf(wall.path_s - s) < 0.9:
+				wall.take_damage(dmg)
+			elif d < reach + 0.6 and player.has_method("hurt"):
 				player.call("hurt", dmg, global_position, kill_reason)
 			else:
 				Audio.play_at("swing", global_position + Vector3(0, 1.2, 0), -6.0)
 		return
-	if d < reach + 0.3 and _cd <= 0.0 and _stagger <= 0.0 and can_attack():
+	var at_wall := wall != null and absf(wall.path_s - s) < 0.9 and absf(ps - s) < StairPath.floor_len()
+	if (d < reach + 0.3 or at_wall) and _cd <= 0.0 and _stagger <= 0.0 and can_attack():
 		_windup_t = 0.0
 		Audio.play_at("monster_growl", global_position + Vector3(0, 1.5, 0), 2.0, 0.15)
 		play_anim("attack", 0.08)
@@ -141,7 +151,21 @@ func think(_delta: float, _ps: float) -> void:
 	pass
 
 func move_towards(target_s: float, delta: float, spd: float) -> void:
-	s = move_toward(s, target_s, spd * delta)
+	var ns := move_toward(s, target_s, spd * delta)
+	var dir := signf(ns - s)
+	if dir != 0.0:
+		var bp := _blocker_towards(s, ns + dir * 0.5)
+		if bp:
+			_blocker = bp
+			var stop := bp.path_s - dir * 0.5
+			ns = maxf(s, minf(ns, stop)) if dir > 0.0 else minf(s, maxf(ns, stop))
+	s = ns
+
+func _blocker_towards(a: float, b: float) -> BuiltPiece:
+	var bw := get_tree().get_first_node_in_group("build_world")
+	if bw == null:
+		return null
+	return bw.call("blocker_between", a, b) as BuiltPiece
 
 ## A blow from the player's weapon.
 func take_hit(amount: float, _dir: Vector3) -> void:
