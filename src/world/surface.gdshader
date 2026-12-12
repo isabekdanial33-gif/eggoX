@@ -29,6 +29,9 @@ uniform sampler2D lm_all : hint_default_black, filter_linear, repeat_disable;
 uniform sampler2D lm_frac : hint_default_black, filter_linear, repeat_disable;
 uniform sampler2D lm_frac2 : hint_default_black, filter_linear, repeat_disable;
 uniform float lm_scale = 1.0;
+uniform sampler2D lm_ao : hint_default_white, filter_linear, repeat_disable;
+uniform float dirt = 0.0;        // dust/grime collected in corners (from the baked AO mask)
+uniform float waves = 0.0;       // large, soft unevenness of hand-plastered walls
 instance uniform vec4 lamp_b = vec4(1.0);    // L(f), M(f), L(f-1), M(f-1) brightness 0..1
 instance uniform vec4 lamp_b2 = vec4(1.0);   // L(f+1), M(f+1)
 
@@ -59,14 +62,25 @@ void fragment() {
 	// grime: low on the wall and in large-scale blotches, grows with wear
 	float blot = texture(albedo_tex, uv * 0.11 + vec2(0.37, 0.61)).r;
 	c *= 1.0 - grime * (0.35 * smoothstep(0.35, 0.75, blot));
+	float dirt_k = 0.0;
+	if (use_lightmap && dirt > 0.0) {
+		float ao = texture(lm_ao, UV2).r;
+		dirt_k = clamp(dirt * pow(1.0 - ao, 0.8) * (0.5 + 1.0 * blot), 0.0, 0.85);
+		c = mix(c, c * vec3(0.52, 0.48, 0.42), dirt_k);
+	}
 	ALBEDO = c;
 	if (use_lightmap) {
 		vec3 irr = texture(lm_all, UV2).rgb * (dot(texture(lm_frac, UV2), lamp_b) + dot(texture(lm_frac2, UV2), lamp_b2));
 		EMISSION = c * irr * lm_scale;
 	}
 	float r = texture(rough_tex, tuv).r;
-	ROUGHNESS = clamp(mix(rough_lo, rough_hi, r) - s * 0.25, 0.02, 1.0);
+	ROUGHNESS = clamp(mix(rough_lo, rough_hi, r) - s * 0.25 + dirt_k * 0.2, 0.02, 1.0);
 	METALLIC = metallic;
-	NORMAL_MAP = texture(normal_tex, tuv).rgb;
+	vec3 nm = texture(normal_tex, tuv).rgb;
+	if (waves > 0.0) {
+		vec2 big = texture(normal_tex, uv * 0.085 + vec2(0.31, 0.17)).rg * 2.0 - 1.0;
+		nm.rg = clamp(nm.rg + big * waves, 0.0, 1.0);
+	}
+	NORMAL_MAP = nm;
 	NORMAL_MAP_DEPTH = normal_strength;
 }

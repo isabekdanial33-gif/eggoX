@@ -189,6 +189,13 @@ for i, lo in enumerate(LAMPS):
     a = px(img); layers.append(a)
     print("BAKED lamp", i, "max %.3f mean %.4f" % (a.max(), a.mean()))
 
+# ambient occlusion within 35 cm: where dust and dirt collect (step/riser joints, wall bottoms, corners)
+scn.world.light_settings.distance = 0.35
+img.pixels.foreach_set(np.zeros(SIZE * SIZE * 4, dtype=np.float32))
+bpy.ops.object.bake(type="AO", use_clear=False, margin=6)
+ao = px(img)[:, :, 0]
+print("BAKED ao mean %.3f" % ao.mean())
+
 # ---------------- denoise-ish + combine ----------------
 def blur3(a):
     p = np.pad(a, ((1, 1), (1, 1), (0, 0)), mode="edge")
@@ -206,6 +213,7 @@ frac = np.clip(frac, 0, 1); frac2 = np.clip(frac2, 0, 1)
 np.save(os.path.join(TMP, "total.npy"), total.astype(np.float32))
 np.save(os.path.join(TMP, "frac.npy"), frac.astype(np.float32))
 np.save(os.path.join(TMP, "frac2.npy"), frac2.astype(np.float32))
+np.save(os.path.join(TMP, "ao.npy"), blur3(ao[:, :, None])[:, :, 0].astype(np.float32))
 print("SAVED npy -> run tools/blender/write_lightmaps.py")
 
 # ---------------- re-export the template with the shared UV2 ----------------

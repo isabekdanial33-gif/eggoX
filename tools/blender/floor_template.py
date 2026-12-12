@@ -447,13 +447,17 @@ def storey():
         posts.append((xa, -HALF - RI * (i + 1), zb))
     for (x, yb, z) in posts:
         # rail height above the pitch line at this z
+        corner = abs(z - (YL - 0.12)) < 1e-3 or abs(z - (ZM0 + 0.12)) < 1e-3
         if abs(z - (YL - 0.12)) < 1e-3: ytop = RAIL_H
         elif abs(z - (ZM0 + 0.12)) < 1e-3: ytop = -HALF + RAIL_H
         elif x > 1.4: ytop = nose(z) + RAIL_H
         else: ytop = noseB(z) + RAIL_H
-        cyl("R_rail", "steel", (x, yb, z), (x, ytop, z), 0.02, 16)
-        cyl("R_rail", "steel", (x, yb, z), (x, yb + 0.012, z), 0.045, 24)        # flange
-        cyl("R_rail", "steel", (x, yb + 0.012, z), (x, yb + 0.03, z), 0.026, 16, r2=0.021)
+        # flight posts stand 1.5 cm further in, so the base flange sits fully on the tread
+        # (on the edge chamfer it looked like the post was hanging in the air)
+        xp = x if corner else x + (0.015 if x > 1.4 else -0.015)
+        cyl("R_rail", "steel", (xp, yb, z), (xp, ytop, z), 0.02, 16)
+        cyl("R_rail", "steel", (xp, yb, z), (xp, yb + 0.01, z), 0.038, 24)        # flange
+        cyl("R_rail", "steel", (xp, yb + 0.01, z), (xp, yb + 0.028, z), 0.025, 16, r2=0.021)
 
 def finish(objs_coll):
     out = []

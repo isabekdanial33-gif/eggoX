@@ -86,6 +86,10 @@ const LM_ALL := "res://assets/lightmaps/storey_all.hdr"
 const LM_FRAC := "res://assets/lightmaps/storey_frac.png"
 const LM_FRAC2 := "res://assets/lightmaps/storey_frac2.png"
 const LM_SCALE := 1.0
+const LM_AO := "res://assets/lightmaps/storey_ao.png"
+## how much dust collects in the corners of each lightmapped surface
+const DIRT := {"wall": 0.55, "ceiling": 0.2, "tile": 0.8, "step": 0.8, "concrete": 0.7, "plastic": 0.35,
+	"wood": 0.25, "grout": 0.5, "door": 0.15}
 ## Flat (untextured) surface that still receives the baked lighting.
 static func _flat_lm(col: Color, rough: float, wear: int, tex := "") -> ShaderMaterial:
 	var m := ShaderMaterial.new()
@@ -105,6 +109,8 @@ static func _lightmapped(m: ShaderMaterial) -> void:
 	m.set_shader_parameter("lm_frac", load(LM_FRAC))
 	m.set_shader_parameter("lm_frac2", load(LM_FRAC2))
 	m.set_shader_parameter("lm_scale", LM_SCALE)
+	if ResourceLoader.exists(LM_AO):
+		m.set_shader_parameter("lm_ao", load(LM_AO))
 
 ## wear: 0 new .. 4 unfinished concrete. world = false for Blender models (UV in metres);
 ## lm = true for the storey template, which carries the baked lighting on UV2.
@@ -116,6 +122,9 @@ static func get_mat(key: String, wear: int = 0, world: bool = true, lm: bool = f
 		var sm := _surface_mat(key, wear, world)
 		if lm:
 			_lightmapped(sm)
+			sm.set_shader_parameter("dirt", DIRT.get(key, 0.0))
+			if key == "wall":
+				sm.set_shader_parameter("waves", 0.35)
 		_cache[ck] = sm
 		return sm
 	if lm:
@@ -130,6 +139,7 @@ static func get_mat(key: String, wear: int = 0, world: bool = true, lm: bool = f
 			"wood": fm = _flat_lm(Color(dk, dk * 0.97, dk * 0.94), 0.45, wear, "wood_rail_diff.jpg")   # colour measured on the reference frames
 		if fm:
 			_lightmapped(fm)
+			fm.set_shader_parameter("dirt", DIRT.get(key, 0.0))
 			_cache[ck] = fm
 			return fm
 	var m: StandardMaterial3D

@@ -28,6 +28,10 @@ def write_hdr(path, rgb):
 write_hdr(os.path.join(out, "storey_all.hdr"), total)
 Image.fromarray((np.clip(frac, 0, 1) * 255 + 0.5).astype(np.uint8), "RGBA").save(os.path.join(out, "storey_frac.png"))
 Image.fromarray((np.clip(frac2, 0, 1) * 255 + 0.5).astype(np.uint8), "RGBA").save(os.path.join(out, "storey_frac2.png"))
+ao_p = os.path.join(tmp, "ao.npy")
+if os.path.exists(ao_p):   # dust / grime mask (1 = open, 0 = deep corner)
+    ao = np.load(ao_p)[::-1]
+    Image.fromarray((np.clip(ao, 0, 1) * 255 + 0.5).astype(np.uint8), "L").save(os.path.join(out, "storey_ao.png"))
 # preview for humans
 prev = total / (1 + total)
 Image.fromarray((np.clip(prev, 0, 1) ** (1 / 2.2) * 255).astype(np.uint8)).save(os.path.join(tmp, "preview_all.png"))
