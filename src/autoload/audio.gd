@@ -16,6 +16,8 @@ func _ready() -> void:
 	_setup_buses()
 	_music_a = AudioStreamPlayer.new(); _music_a.bus = "Music"; add_child(_music_a)
 	_music_b = AudioStreamPlayer.new(); _music_b.bus = "Music"; add_child(_music_b)
+	_music_a.finished.connect(_on_music_finished.bind(_music_a))
+	_music_b.finished.connect(_on_music_finished.bind(_music_b))
 	for i in 24:
 		var p := AudioStreamPlayer3D.new()
 		p.bus = "SFX"
@@ -111,12 +113,25 @@ func music(name: String, fade := 3.0) -> void:
 	var s: AudioStream = load(path)
 	if s is AudioStreamOggVorbis:
 		s = s.duplicate()
-		(s as AudioStreamOggVorbis).loop = not (name.begins_with("stinger") or name.begins_with("ending"))
+		# in-game ambience is not looped: after each pass comes a random silence (author: music must not get monotonous)
+		(s as AudioStreamOggVorbis).loop = not (name.begins_with("stinger") or name.begins_with("ending") or name.begins_with("ambient"))
 	nxt.stream = s
 	nxt.volume_db = -60.0
 	nxt.play()
 	var tw2 := create_tween()
 	tw2.tween_property(nxt, "volume_db", 0.0, fade)
+
+## An ambient track finished: let the building alone be heard for a while, then play it again.
+func _on_music_finished(p: AudioStreamPlayer) -> void:
+	var name := _music_cur
+	if not name.begins_with("ambient") or p.stream == null:
+		return
+	await get_tree().create_timer(randf_range(25.0, 70.0)).timeout
+	if _music_cur != name or p.playing or (_music_a.playing or _music_b.playing):
+		return
+	p.volume_db = -60.0
+	p.play(0.0)
+	create_tween().tween_property(p, "volume_db", 0.0, 6.0)
 
 func stinger(name := "stinger_anomaly") -> void:
 	var path := MUSIC_DIR + name + ".ogg"

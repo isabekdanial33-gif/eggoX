@@ -29,6 +29,10 @@ func _ready() -> void:
 	player.name = "Player"
 	add_child(player)
 	player.surface_provider = _surface
+	var amb := BuildingAmbience.new()
+	amb.name = "Ambience"
+	amb.player = player
+	add_child(amb)
 	lighting = LightingDirector.new()
 	lighting.streamer = streamer
 	lighting.player = player

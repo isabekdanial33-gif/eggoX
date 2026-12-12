@@ -16,3 +16,17 @@ modify, distribute and use it, including commercially, without asking
 permission and without attribution.
 
 To regenerate: python3 tools/audio/make_audio.py
+
+
+UPDATE 12.12.2026 -- music and building ambience
+------------------------------------------------
+assets/audio/music/menu_theme.ogg, ambient_shallow.ogg, ambient_deep.ogg are composed in
+tools/audio/make_music.py and played on sampled instruments from the GeneralUser GS SoundFont v2.0.3
+by S. Christian Collins (https://github.com/mrbumpy409/GeneralUser-GS). Its license allows use
+"without restriction for your own music creation, private or commercial". The SoundFont itself is not
+part of this repository (pass its path with --sf2). Our sample player: tools/audio/sf2synth.py.
+Effects: Spotify pedalboard (GPLv3 tool, used offline; nothing of it ships with the game).
+
+assets/audio/sfx/pipe_water_loop, pipe_gurgle_*, wall_hum_loop, paint_crackle_* are synthesized from
+scratch by tools/audio/make_ambience.py (bubble physics, filtered noise), no recordings.
+These new files are released under the same CC0 dedication as the rest of our own audio.
