@@ -127,7 +127,7 @@ static func get_mat(key: String, wear: int = 0, world: bool = true, lm: bool = f
 			"grout": fm = _flat_lm(Color(0.22, 0.22, 0.215) * dk, 0.9, wear)
 			"rubber": fm = _flat_lm(Color(0.05, 0.05, 0.05), 0.7, wear)
 			"door": fm = _flat_lm(Color(0.035, 0.037, 0.04), 0.45, wear)
-			"wood": fm = _flat_lm(Color(dk, dk * 0.95, dk * 0.9), 0.45, wear, "wood_diff.jpg")
+			"wood": fm = _flat_lm(Color(dk, dk * 0.97, dk * 0.94), 0.45, wear, "wood_rail_diff.jpg")   # colour measured on the reference frames
 		if fm:
 			_lightmapped(fm)
 			_cache[ck] = fm
@@ -147,7 +147,7 @@ static func get_mat(key: String, wear: int = 0, world: bool = true, lm: bool = f
 			m = _mk(key, "", 1.0, "", 0.45, Color(0.035, 0.037, 0.04))
 			m.metallic = 0.6
 		"wood":
-			m = _mk(key, "wood_diff.jpg", 1.0, "", 0.45, Color(dark, dark * 0.95, dark * 0.9))
+			m = _mk(key, "wood_rail_diff.jpg", 1.0, "", 0.45, Color(dark, dark * 0.97, dark * 0.94))
 			m.clearcoat_enabled = wear < 2
 			m.clearcoat = 0.4
 		"steel":
