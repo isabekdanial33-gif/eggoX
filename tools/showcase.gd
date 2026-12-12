@@ -125,12 +125,38 @@ func _ready() -> void:
 	cr.lighting = root.lighting
 	cr.s = StairPath.project(p.global_position) + 2.6
 	root.monsters.add_child(cr)
-	cr.set_physics_process(false)
-	cr.global_position = StairPath.point(cr.s)
-	cr.look_at(p.global_position, Vector3.UP)
-	await _frames(20)
+	await _stand(cr)
 	await _shot("10_crawler")
+	cr.queue_free()
+	# 10) the painter and the flickerer on a lit flight (floor -3, lamps on, no torch)
+	Game.inventory.light_on = false
+	root._teleport(-3)
+	await _frames(60)
+	for kind in [Painter, Flickerer]:
+		await _look(Vector3(2.2, -3 * Dims.FH + 0.05, 0.7), Vector3(2.1, -3 * Dims.FH - 0.6, 4.2))
+		var m: Monster = kind.new()
+		m.player = p
+		m.lighting = root.lighting
+		m.s = StairPath.project(p.global_position) + 2.4
+		root.monsters.add_child(m)
+		await _stand(m)
+		await _frames(40)
+		await _shot("11_painter" if kind == Painter else "12_flickerer")
+		m.queue_free()
+		await _frames(5)
 	get_tree().quit()
+
+## Freeze a monster in place on the path, facing the player, idling (its brain off).
+func _stand(m: Monster) -> void:
+	m.set_physics_process(false)
+	m.global_position = StairPath.point(m.s)
+	var to := p.global_position - m.global_position
+	to.y = 0.0
+	m.look_at(m.global_position + to, Vector3.UP)
+	await _frames(2)
+	for i in 3:
+		m._animate(1.0)
+	await _frames(20)
 
 func _nearest_item(f: int) -> Node3D:
 	var best: Node3D = null
